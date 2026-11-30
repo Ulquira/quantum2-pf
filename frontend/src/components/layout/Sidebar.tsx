@@ -1,137 +1,284 @@
-// Etiqueta: Sidebar SaaS minimalista de alto contraste con identidad PeruFibra y colapso suave
+// Etiqueta: Sidebar SaaS con acordeones de Programacion, Operaciones y Usuarios en tiempo real
 import React, { useState } from 'react';
-import { NavLink } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
+import { useQuery } from '@tanstack/react-query';
 import {
-  Users,
+  CalendarClock,
   ClipboardList,
-  UserCog,
-  SlidersHorizontal,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
+  SlidersHorizontal,
+  UserCog,
 } from 'lucide-react';
 import { PeruFibraLogo } from '../brand/PeruFibraLogo';
+import { SidebarGroup } from './SidebarGroup';
+import { apiClient } from '../../lib/apiClient';
 import type { SesionUsuario } from '../../features/auth/types/auth.types';
 
 export type ModuloSistema = 'CLIENTES' | 'OPERACIONES' | 'USUARIOS' | 'CONFIGURACION';
+
+interface ResumenSidebarData {
+  programacion: {
+    total: number;
+    sin_programar: number;
+    por_estado: { estado: string; total: number }[];
+  };
+  operaciones: {
+    total: number;
+    por_estado: { estado: string; total: number }[];
+  };
+  usuarios: {
+    total: number;
+    tecnicos: number;
+    otros: number;
+  };
+}
 
 interface Props {
   usuario: SesionUsuario;
   onLogout: () => void;
 }
 
-const ITEMS_MENU: {
-  id: ModuloSistema;
-  to: string;
-  label: string;
-  icon: React.FC<{ className?: string }>;
-  roles: string[];
-}[] = [
-  { id: 'CLIENTES', to: '/clientes', label: 'Clientes', icon: Users, roles: ['ADMIN', 'SUPERVISOR', 'ASESOR'] },
-  {
-    id: 'OPERACIONES',
-    to: '/operaciones',
-    label: 'Operaciones',
-    icon: ClipboardList,
-    roles: ['ADMIN', 'SUPERVISOR', 'PARTNER'],
-  },
-  { id: 'USUARIOS', to: '/usuarios', label: 'Técnicos y Usuarios', icon: UserCog, roles: ['ADMIN', 'SUPERVISOR'] },
-  {
-    id: 'CONFIGURACION',
-    to: '/configuracion',
-    label: 'Configuración',
-    icon: SlidersHorizontal,
-    roles: ['ADMIN', 'SUPERVISOR'],
-  },
-];
+const colorDotEstado = (estado: string): string => {
+  const est = estado.toUpperCase();
+  if (est === 'FINALIZADO') return 'bg-emerald-400';
+  if (est === 'CANCELADO' || est === 'SIN FACILIDADES TÉCNICAS' || est === 'INASISTENCIA') {
+    return 'bg-pf-red';
+  }
+  if (est === 'PENDIENTE') return 'bg-slate-400';
+  return 'bg-pf-yellow';
+};
 
 export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const searchParams = new URLSearchParams(location.search);
+
   const [colapsado, setColapsado] = useState(false);
-  const itemsPermitidos = ITEMS_MENU.filter((item) => item.roles.includes(usuario.rol));
-  const iniciales = `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'PF';
+  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({
+    PROGRAMACION: location.pathname === '/clientes',
+    OPERACIONES: location.pathname === '/operaciones',
+    USUARIOS: location.pathname === '/usuarios',
+    CONFIGURACION: location.pathname.startsWith('/configuracion'),
+  });
+
+  const { data: resumen } = useQuery({
+    queryKey: ['sidebar-resumen'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ResumenSidebarData>('/operaciones/resumen-sidebar');
+      return data;
+    },
+    refetchInterval: 30_000,
+  });
+
+  // Etiqueta: Alterna apertura/cierre al hacer clic en cualquier punto y navega si el modulo estaba cerrado
+  const manejarClickGrupo = (clave: string, ruta: string, activoActual: boolean) => {
+    if (colapsado) {
+      navigate(ruta);
+      return;
+    }
+    const estabaAbierto = Boolean(abiertos[clave]);
+    setAbiertos((prev) => ({ ...prev, [clave]: !estabaAbierto }));
+    if (!estabaAbierto && !activoActual) {
+      navigate(ruta);
+    }
+  };
+
+  const puedeProgramacion = ['ADMIN', 'SUPERVISOR', 'ASESOR'].includes(usuario.rol);
+  const puedeOperaciones = ['ADMIN', 'SUPERVISOR', 'PARTNER'].includes(usuario.rol);
+  const puedeUsuarios = ['ADMIN', 'SUPERVISOR'].includes(usuario.rol);
+  const puedeConfig = ['ADMIN', 'SUPERVISOR'].includes(usuario.rol);
+
+  const esClientes = location.pathname === '/clientes';
+  const esOperaciones = location.pathname === '/operaciones';
+  const esUsuarios = location.pathname === '/usuarios';
+  const esConfig = location.pathname.startsWith('/configuracion');
+  const estadoUrl = searchParams.get('estado') || 'TODOS';
+  const segmentoUrl = (searchParams.get('segmento') || 'TODOS').toUpperCase();
+
+  const iniciales =
+    `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'U';
 
   return (
     <aside
       className={`${
-        colapsado ? 'w-[76px]' : 'w-[252px]'
+        colapsado ? 'w-[76px]' : 'w-[264px]'
       } shrink-0 bg-[#0F1117] text-white flex flex-col justify-between min-h-screen sticky top-0 h-screen border-r border-white/[0.06] transition-all duration-200`}
     >
-      <div>
-        {/* Cabecera de marca con acento sutil rojo PeruFibra */}
-        <div className="h-16 px-4 flex items-center justify-between border-b border-white/[0.07]">
+      <div className="flex-1 min-h-0 flex flex-col">
+        {/* Etiqueta: Cabecera oficial PeruFibra sin abreviaturas prohibidas */}
+        <div className="h-16 px-4 flex items-center justify-between border-b border-white/[0.07] shrink-0">
           {!colapsado ? (
-            <div className="flex items-center gap-2 min-w-0">
+            <>
               <PeruFibraLogo variant="on-red" className="h-7" />
-            </div>
+              <button
+                type="button"
+                onClick={() => setColapsado(true)}
+                title="Colapsar menú"
+                className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.07] transition cursor-pointer"
+              >
+                <PanelLeftClose className="w-4 h-4" />
+              </button>
+            </>
           ) : (
-            <div className="w-9 h-9 mx-auto rounded-xl bg-pf-red flex items-center justify-center font-extrabold text-xs tracking-tight shadow-sm">
-              <span className="text-white">P</span>
-              <span className="text-pf-yellow">F</span>
-            </div>
-          )}
-
-          {!colapsado && (
-            <button
-              type="button"
-              onClick={() => setColapsado(true)}
-              title="Colapsar menú"
-              className="p-1.5 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.07] transition cursor-pointer"
-            >
-              <PanelLeftClose className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {colapsado && (
-          <div className="px-3 pt-3 flex justify-center">
             <button
               type="button"
               onClick={() => setColapsado(false)}
               title="Expandir menú"
-              className="p-2 rounded-lg text-neutral-400 hover:text-white hover:bg-white/[0.07] transition cursor-pointer"
+              className="mx-auto p-2 rounded-xl bg-white/[0.05] text-neutral-300 hover:text-white hover:bg-pf-red transition cursor-pointer"
             >
               <PanelLeftOpen className="w-4 h-4" />
             </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {/* Seccion de navegacion */}
-        <div className="px-3 pt-5">
+        {/* Etiqueta: Navegacion scrolleable con desplegables dinamicos */}
+        <div className="flex-1 overflow-y-auto px-3 pt-5 pb-4 no-scrollbar">
           {!colapsado && (
             <div className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
               Gestión Operativa
             </div>
           )}
 
-          <nav className="space-y-1">
-            {itemsPermitidos.map((item) => {
-              const Icon = item.icon;
-              return (
-                <NavLink
-                  key={item.id}
-                  to={item.to}
-                  title={colapsado ? item.label : undefined}
-                  className={({ isActive }) =>
-                    `group relative flex items-center ${
-                      colapsado ? 'justify-center px-2.5' : 'gap-3 px-3'
-                    } py-2.5 rounded-xl text-[13px] transition-all cursor-pointer ${
-                      isActive
-                        ? 'bg-pf-red text-white font-semibold shadow-[0_4px_14px_-4px_rgba(216,3,25,0.65)]'
-                        : 'text-neutral-400 hover:text-white hover:bg-white/[0.06] font-medium'
-                    }`
-                  }
-                >
-                  <Icon className="w-[18px] h-[18px] shrink-0" />
-                  {!colapsado && <span className="truncate">{item.label}</span>}
-                </NavLink>
-              );
-            })}
+          <nav className="space-y-1.5">
+            {puedeProgramacion && (
+              <SidebarGroup
+                label="Programación"
+                icon={CalendarClock}
+                activoPadre={esClientes}
+                abierto={Boolean(abiertos.PROGRAMACION)}
+                colapsado={colapsado}
+                total={resumen?.programacion.total}
+                onToggle={() => manejarClickGrupo('PROGRAMACION', '/clientes', esClientes)}
+                subItems={[
+                  {
+                    id: 'prog-todos',
+                    label: 'Todos',
+                    count: resumen?.programacion.total,
+                    activo: esClientes && estadoUrl === 'TODOS',
+                    onClick: () => navigate('/clientes'),
+                  },
+                  {
+                    id: 'prog-sin',
+                    label: 'SIN PROGRAMAR',
+                    count: resumen?.programacion.sin_programar,
+                    activo: esClientes && estadoUrl === 'SIN_PROGRAMAR',
+                    dotClass: 'bg-slate-500',
+                    onClick: () => navigate('/clientes?estado=SIN_PROGRAMAR'),
+                  },
+                  ...(resumen?.programacion.por_estado || []).map((item) => ({
+                    id: `prog-${item.estado}`,
+                    label: item.estado,
+                    count: item.total,
+                    activo: esClientes && estadoUrl === item.estado,
+                    dotClass: colorDotEstado(item.estado),
+                    onClick: () =>
+                      navigate(`/clientes?estado=${encodeURIComponent(item.estado)}`),
+                  })),
+                ]}
+              />
+            )}
+
+            {puedeOperaciones && (
+              <SidebarGroup
+                label="Operaciones"
+                icon={ClipboardList}
+                activoPadre={esOperaciones}
+                abierto={Boolean(abiertos.OPERACIONES)}
+                colapsado={colapsado}
+                total={resumen?.operaciones.total}
+                onToggle={() => manejarClickGrupo('OPERACIONES', '/operaciones', esOperaciones)}
+                subItems={[
+                  {
+                    id: 'op-todos',
+                    label: 'Todas (Últ. estado)',
+                    count: resumen?.operaciones.total,
+                    activo: esOperaciones && estadoUrl === 'TODOS',
+                    onClick: () => navigate('/operaciones'),
+                  },
+                  ...(resumen?.operaciones.por_estado || []).map((item) => ({
+                    id: `op-${item.estado}`,
+                    label: item.estado,
+                    count: item.total,
+                    activo: esOperaciones && estadoUrl === item.estado,
+                    dotClass: colorDotEstado(item.estado),
+                    onClick: () =>
+                      navigate(`/operaciones?estado=${encodeURIComponent(item.estado)}`),
+                  })),
+                ]}
+              />
+            )}
+
+            {puedeUsuarios && (
+              <SidebarGroup
+                label="Usuarios"
+                icon={UserCog}
+                activoPadre={esUsuarios}
+                abierto={Boolean(abiertos.USUARIOS)}
+                colapsado={colapsado}
+                total={resumen?.usuarios.total}
+                onToggle={() => manejarClickGrupo('USUARIOS', '/usuarios', esUsuarios)}
+                subItems={[
+                  {
+                    id: 'usr-todos',
+                    label: 'Todos',
+                    count: resumen?.usuarios.total,
+                    activo: esUsuarios && segmentoUrl === 'TODOS',
+                    onClick: () => navigate('/usuarios'),
+                  },
+                  {
+                    id: 'usr-tecnicos',
+                    label: 'Técnicos',
+                    count: resumen?.usuarios.tecnicos,
+                    activo: esUsuarios && segmentoUrl === 'TECNICOS',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/usuarios?segmento=TECNICOS'),
+                  },
+                  {
+                    id: 'usr-otros',
+                    label: 'Gestión y Otros',
+                    count: resumen?.usuarios.otros,
+                    activo: esUsuarios && segmentoUrl === 'OTROS',
+                    dotClass: 'bg-pf-yellow',
+                    onClick: () => navigate('/usuarios?segmento=OTROS'),
+                  },
+                ]}
+              />
+            )}
+
+            {puedeConfig && (
+              <SidebarGroup
+                label="Configuración"
+                icon={SlidersHorizontal}
+                activoPadre={esConfig}
+                abierto={Boolean(abiertos.CONFIGURACION)}
+                colapsado={colapsado}
+                onToggle={() => manejarClickGrupo('CONFIGURACION', '/configuracion', esConfig)}
+                subItems={[
+                  {
+                    id: 'cfg-estados',
+                    label: 'Estados y Motivos',
+                    activo: location.pathname === '/configuracion',
+                    dotClass: 'bg-pf-red',
+                    onClick: () => navigate('/configuracion'),
+                  },
+                  {
+                    id: 'cfg-zonas',
+                    label: 'Zonas Operativas',
+                    activo: location.pathname === '/configuracion/zonas',
+                    dotClass: 'bg-pf-yellow',
+                    onClick: () => navigate('/configuracion/zonas'),
+                  },
+                ]}
+              />
+            )}
           </nav>
         </div>
       </div>
 
-      {/* Footer de usuario */}
-      <div className="p-3 border-t border-white/[0.07]">
+      {/* Etiqueta: Footer de sesion activa */}
+      <div className="p-3 border-t border-white/[0.07] shrink-0">
         <div
           className={`flex items-center ${
             colapsado ? 'flex-col gap-2' : 'justify-between gap-2.5'

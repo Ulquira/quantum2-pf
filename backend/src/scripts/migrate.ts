@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { dbPool } from '../config/db';
 import { SEMILLA_CATALOGO_PERUFIBRA } from '../config/semillaEstados';
 import { ensureTablaOperacionLogs } from '../services/operacionLogService';
+import { ensureTablasZonas } from '../services/zonaDistritoService';
 
 interface ColumnInfo {
   Field: string;
@@ -311,6 +312,7 @@ const runMigrations = async () => {
   await migrateEvidencias();
   await migrateRastreoJornadas();
   await ensureTablaOperacionLogs();
+  await ensureTablasZonas();
   console.log('[migrate] Migraciones completadas correctamente.');
 };
 

@@ -10,6 +10,7 @@ import { apkRouter } from './modules/apk/apk.routes';
 import { rastreoRouter } from './modules/rastreo/rastreo.routes';
 import { locationStore } from './services/locationStore';
 import { ensureTablaOperacionLogs } from './services/operacionLogService';
+import { ensureTablasZonas } from './services/zonaDistritoService';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -44,6 +45,7 @@ const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {
   console.log(`Backend PeruFibra modular activo en http://localhost:${PORT}`);
   ensureTablaOperacionLogs().catch((err) => console.error('[OperacionLogs] Init error:', err));
+  ensureTablasZonas().catch((err) => console.error('[ZonasControl] Init error:', err));
   locationStore.init().catch((err) => console.error('[LocationStore] Init error:', err));
 });
 

@@ -1,6 +1,7 @@
 // Etiqueta: Vista principal del modulo Operaciones con paginacion, TanStack Query y filtros en servidor
 import React, { useEffect, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { OrdenOperacion } from '../types/operacion.types';
 import { OperacionesFiltrosBar } from './OperacionesFiltrosBar';
@@ -28,16 +29,35 @@ interface OperacionesPaginadasResponse {
 }
 
 export const OperacionesView: React.FC = () => {
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const estadoDesdeUrl = searchParams.get('estado') || 'TODOS';
+
   const [page, setPage] = useState(1);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('TODOS');
+  const [filtroEstado, setFiltroEstado] = useState(estadoDesdeUrl);
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
   const [filtroCuadrilla, setFiltroCuadrilla] = useState('TODOS');
   const [soloUltimaVisita, setSoloUltimaVisita] = useState(true);
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
   const [ordenSeleccionada, setOrdenSeleccionada] = useState<OrdenOperacion | null>(null);
+
+  useEffect(() => {
+    setFiltroEstado(estadoDesdeUrl);
+    if (estadoDesdeUrl !== 'TODOS') {
+      setSoloUltimaVisita(true);
+    }
+  }, [estadoDesdeUrl]);
+
+  const cambiarFiltroEstado = (nuevoEstado: string) => {
+    setFiltroEstado(nuevoEstado);
+    const next = new URLSearchParams(searchParams);
+    if (!nuevoEstado || nuevoEstado === 'TODOS') next.delete('estado');
+    else next.set('estado', nuevoEstado);
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -152,14 +172,14 @@ export const OperacionesView: React.FC = () => {
       <OperacionesKpiBar
         resumen={resumenKpi}
         filtroEstado={filtroEstado}
-        onSelectEstado={setFiltroEstado}
+        onSelectEstado={cambiarFiltroEstado}
       />
 
       <OperacionesFiltrosBar
         busqueda={busqueda}
         onBusquedaChange={setBusqueda}
         filtroEstado={filtroEstado}
-        onEstadoChange={setFiltroEstado}
+        onEstadoChange={cambiarFiltroEstado}
         estadosDisponibles={estadosCatalogo}
         filtroDistrito={filtroDistrito}
         onDistritoChange={setFiltroDistrito}
@@ -175,7 +195,7 @@ export const OperacionesView: React.FC = () => {
         onFechaHastaChange={setFechaHasta}
         onLimpiar={() => {
           setBusqueda('');
-          setFiltroEstado('TODOS');
+          cambiarFiltroEstado('TODOS');
           setFiltroDistrito('TODOS');
           setFiltroCuadrilla('TODOS');
           setSoloUltimaVisita(true);
@@ -219,6 +239,7 @@ export const OperacionesView: React.FC = () => {
         onClose={() => setOrdenSeleccionada(null)}
         onActualizado={() => {
           cargarOperaciones();
+          queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
         }}
       />
     </div>

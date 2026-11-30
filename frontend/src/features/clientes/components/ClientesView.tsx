@@ -1,6 +1,7 @@
 // Etiqueta: Contenedor principal modular del modulo Clientes con paginacion, TanStack Query y filtros en servidor
 import React, { useEffect, useState } from 'react';
-import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { useSearchParams } from 'react-router-dom';
+import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Upload, Download, RefreshCw, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { ClienteUnico } from '../types/cliente.types';
 import { ProgramarOrdenModal } from './ProgramarOrdenModal';
@@ -25,6 +26,7 @@ interface ClientesPaginadosResponse {
     distritos: string[];
     estadosValidacion: string[];
     estadosOperacion?: string[];
+    zonas?: string[];
   };
 }
 
@@ -33,17 +35,35 @@ interface Props {
 }
 
 export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const estadoDesdeUrl = searchParams.get('estado') || 'TODOS';
+
   const [page, setPage] = useState(1);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
+  const [filtroZona, setFiltroZona] = useState('TODOS');
   const [filtroValidacion, setFiltroValidacion] = useState('TODOS');
-  const [filtroEstado, setFiltroEstado] = useState('TODOS');
+  const [filtroMesh, setFiltroMesh] = useState('TODOS');
+  const [filtroEstado, setFiltroEstado] = useState(estadoDesdeUrl);
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
   const [importando, setImportando] = useState(false);
   const [clienteDetalle, setClienteDetalle] = useState<ClienteUnico | null>(null);
   const [clienteAProgramar, setClienteAProgramar] = useState<ClienteUnico | null>(null);
+
+  useEffect(() => {
+    setFiltroEstado(estadoDesdeUrl);
+  }, [estadoDesdeUrl]);
+
+  const cambiarFiltroEstado = (nuevoEstado: string) => {
+    setFiltroEstado(nuevoEstado);
+    const next = new URLSearchParams(searchParams);
+    if (!nuevoEstado || nuevoEstado === 'TODOS') next.delete('estado');
+    else next.set('estado', nuevoEstado);
+    setSearchParams(next, { replace: true });
+  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => {
@@ -97,6 +117,7 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
   const distritosUnicos = respuesta?.filtros?.distritos || [];
   const estadosValidacionUnicos = respuesta?.filtros?.estadosValidacion || [];
   const estadosOperacionUnicos = respuesta?.filtros?.estadosOperacion || [];
+  const zonasUnicas = respuesta?.filtros?.zonas || [];
 
   const importarArchivoExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -117,6 +138,7 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
 
       setPage(1);
       await cargarClientes();
+      queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
     } catch (err) {
       alert(`Error al importar: ${(err as Error).message}`);
     } finally {
@@ -129,7 +151,7 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
     <div className="p-6 lg:p-8 space-y-5 pf-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Clientes</h1>
+          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Programación</h1>
           <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
             {total}
           </span>
@@ -173,24 +195,26 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
       <ClientesFiltrosBar
         busqueda={busqueda}
         onBusquedaChange={setBusqueda}
-        filtroDistrito={filtroDistrito}
-        onDistritoChange={setFiltroDistrito}
-        distritos={distritosUnicos}
         filtroValidacion={filtroValidacion}
         onValidacionChange={setFiltroValidacion}
         estadosValidacion={estadosValidacionUnicos}
-        filtroEstado={filtroEstado}
-        onEstadoChange={setFiltroEstado}
-        estadosOperacion={estadosOperacionUnicos}
         fechaDesde={fechaDesde}
         onFechaDesdeChange={setFechaDesde}
         fechaHasta={fechaHasta}
         onFechaHastaChange={setFechaHasta}
+        hayFiltrosColumna={
+          filtroDistrito !== 'TODOS' ||
+          filtroZona !== 'TODOS' ||
+          filtroMesh !== 'TODOS' ||
+          filtroEstado !== 'TODOS'
+        }
         onLimpiar={() => {
           setBusqueda('');
-          setFiltroDistrito('TODOS');
           setFiltroValidacion('TODOS');
-          setFiltroEstado('TODOS');
+          setFiltroDistrito('TODOS');
+          setFiltroZona('TODOS');
+          setFiltroMesh('TODOS');
+          cambiarFiltroEstado('TODOS');
           setFechaDesde('');
           setFechaHasta('');
         }}
@@ -198,6 +222,17 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
 
       <ClientesTable
         clientes={clientes}
+        filtroDistrito={filtroDistrito}
+        onDistritoChange={setFiltroDistrito}
+        distritos={distritosUnicos}
+        filtroZona={filtroZona}
+        onZonaChange={setFiltroZona}
+        zonas={zonasUnicas}
+        filtroMesh={filtroMesh}
+        onMeshChange={setFiltroMesh}
+        filtroEstado={filtroEstado}
+        onEstadoChange={cambiarFiltroEstado}
+        estadosOperacion={estadosOperacionUnicos}
         onSelectDetalle={setClienteDetalle}
         onProgramar={setClienteAProgramar}
       />
@@ -244,6 +279,7 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
         onClose={() => setClienteAProgramar(null)}
         onSuccess={() => {
           cargarClientes();
+          queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
           onOrdenProgramada();
         }}
       />

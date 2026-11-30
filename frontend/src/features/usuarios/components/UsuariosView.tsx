@@ -1,6 +1,7 @@
 // Etiqueta: Contenedor principal del modulo Tecnicos, Partners y Usuarios con TanStack Query
-import React, { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import React, { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RefreshCw, UserPlus } from 'lucide-react';
 import type { UsuarioSistema } from '../types/usuario.types';
 import { UsuariosFiltrosBar } from './UsuariosFiltrosBar';
@@ -10,6 +11,22 @@ import { exportarUsuariosCsv } from '../services/exportarUsuarios';
 import { apiClient } from '../../../lib/apiClient';
 
 export const UsuariosView: React.FC = () => {
+  const queryClient = useQueryClient();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const segmento = (searchParams.get('segmento') || 'TODOS').toUpperCase();
+
+  const cambiarSegmento = (nuevo: 'TODOS' | 'TECNICOS' | 'OTROS') => {
+    const next = new URLSearchParams(searchParams);
+    if (nuevo === 'TODOS') next.delete('segmento');
+    else next.set('segmento', nuevo);
+    setSearchParams(next, { replace: true });
+  };
+
+  useEffect(() => {
+    if (segmento !== 'TODOS') {
+      setFiltroRol('TODOS');
+    }
+  }, [segmento]);
   const [busqueda, setBusqueda] = useState('');
   const [filtroRol, setFiltroRol] = useState('TODOS');
   const [filtroPartner, setFiltroPartner] = useState('TODOS');
@@ -49,6 +66,13 @@ export const UsuariosView: React.FC = () => {
   ).sort();
 
   const usuariosFiltrados = usuarios.filter((u) => {
+    const rolNorm = (u.rol || '').trim().toUpperCase();
+    const coincideSegmento =
+      segmento === 'TECNICOS'
+        ? rolNorm === 'TECNICO'
+        : segmento === 'OTROS'
+        ? rolNorm !== 'TECNICO'
+        : true;
     const q = busqueda.toLowerCase();
     const nombreCompleto = `${u.nombres} ${u.apellidos}`.toLowerCase();
 
@@ -67,22 +91,42 @@ export const UsuariosView: React.FC = () => {
       (filtroEstado === 'ACTIVOS' && u.activo === 1) ||
       (filtroEstado === 'INACTIVOS' && u.activo === 0);
 
-    return coincideTexto && coincideRol && coincidePartner && coincideEstado;
+    return coincideTexto && coincideRol && coincidePartner && coincideEstado && coincideSegmento;
   });
 
   return (
     <div className="p-6 lg:p-8 space-y-5 pf-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <div>
+        <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Técnicos y Usuarios</h1>
+            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Usuarios</h1>
             <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
               {usuariosFiltrados.length}
             </span>
           </div>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Gestión de personal interno, partners y cuadrillas técnicas
-          </p>
+
+          <div className="inline-flex bg-white rounded-xl p-1 border border-slate-200/80 text-xs font-semibold">
+            {(
+              [
+                { id: 'TODOS', label: 'Todos' },
+                { id: 'TECNICOS', label: 'Técnicos' },
+                { id: 'OTROS', label: 'Gestión y Otros' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => cambiarSegmento(tab.id)}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  segmento === tab.id
+                    ? 'bg-pf-red text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -151,6 +195,7 @@ export const UsuariosView: React.FC = () => {
         onClose={() => setDrawerAbierto(false)}
         onGuardado={() => {
           cargarUsuarios();
+          queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
         }}
       />
     </div>

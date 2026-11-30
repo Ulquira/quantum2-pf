@@ -7,8 +7,11 @@ import {
   registrarLogOperacion,
   type AccionLogOperacion,
 } from '../../services/operacionLogService';
+import { zonasRouter } from '../zonas/zonas.routes';
 
 export const operacionesRouter = Router();
+
+operacionesRouter.use('/zonas-control', zonasRouter);
 
 interface FilaOperacionActual {
   valida_cod_pedido: string | null;
@@ -34,6 +37,25 @@ operacionesRouter.post('/programar', async (req, res) => {
   const conn = await dbPool.getConnection();
   try {
     await conn.beginTransaction();
+
+    const [cliValRows] = await conn.query(
+      `SELECT UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), ''))) AS estado_val
+       FROM dev_CLIENTES
+       WHERE valida_cod_pedido = ?
+       LIMIT 1`,
+      [valida_cod_pedido]
+    );
+    const clienteVal = (cliValRows as { estado_val: string }[])[0];
+    if (!clienteVal) {
+      await conn.rollback();
+      return res.status(404).json({ error: 'El pedido no existe en la cartera.' });
+    }
+    if (!clienteVal.estado_val.includes('APROBADO')) {
+      await conn.rollback();
+      return res.status(403).json({
+        error: `Pedido bloqueado: requiere validación APROBADO (actual: ${clienteVal.estado_val || 'SIN VALIDAR'}).`,
+      });
+    }
 
     const [activasRows] = await conn.query(
       `SELECT IDoperacion, Estado
@@ -155,6 +177,113 @@ operacionesRouter.post('/programar', async (req, res) => {
     res.status(500).json({ error: (error as Error).message });
   } finally {
     conn.release();
+  }
+});
+
+// Etiqueta: Resumen consolidado para desplegables del Sidebar (Programacion, Operaciones y Usuarios)
+operacionesRouter.get('/resumen-sidebar', async (_req, res) => {
+  try {
+    const [[progRows], [opRows], [usrRows]] = await Promise.all([
+      dbPool.query(
+        `SELECT
+          COALESCE(UPPER(TRIM(o.Estado)), 'SIN_PROGRAMAR') AS estado,
+          COUNT(*) AS total
+         FROM dev_CLIENTES c
+         LEFT JOIN (
+           SELECT
+             valida_cod_pedido,
+             SUBSTRING_INDEX(
+               GROUP_CONCAT(IDoperacion ORDER BY es_ultimo_cod DESC, Conteo_Operaciones DESC SEPARATOR '||'),
+               '||',
+               1
+             ) AS ultima_id_op
+           FROM dev_OPERACION
+           GROUP BY valida_cod_pedido
+         ) uo ON uo.valida_cod_pedido = c.valida_cod_pedido
+         LEFT JOIN dev_OPERACION o ON o.IDoperacion = uo.ultima_id_op
+         GROUP BY COALESCE(UPPER(TRIM(o.Estado)), 'SIN_PROGRAMAR')`
+      ),
+      dbPool.query(
+        `SELECT
+          UPPER(TRIM(COALESCE(Estado, 'PENDIENTE'))) AS estado,
+          COUNT(*) AS total
+         FROM dev_OPERACION
+         WHERE es_ultimo_cod = 1
+         GROUP BY UPPER(TRIM(COALESCE(Estado, 'PENDIENTE')))`
+      ),
+      dbPool.query(
+        `SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(rol, ''))) = 'TECNICO' THEN 1 ELSE 0 END) AS tecnicos,
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(rol, ''))) <> 'TECNICO' THEN 1 ELSE 0 END) AS otros
+         FROM dev_USER`
+      ),
+    ]);
+
+    const ORDEN_ESTADOS = [
+      'PENDIENTE',
+      'PROGRAMADO',
+      'EN CAMINO',
+      'EN PROCESO',
+      'REGESTION',
+      'FINALIZADO',
+      'REPROGRAMA',
+      'AUSENTE',
+      'RESCATE',
+      'SIN FACILIDADES TÉCNICAS',
+      'INASISTENCIA',
+      'CANCELADO',
+    ];
+
+    const ordenarEstados = (lista: { estado: string; total: number }[]) =>
+      lista.sort((a, b) => {
+        const ia = ORDEN_ESTADOS.indexOf(a.estado);
+        const ib = ORDEN_ESTADOS.indexOf(b.estado);
+        if (ia === -1 && ib === -1) return a.estado.localeCompare(b.estado);
+        if (ia === -1) return 1;
+        if (ib === -1) return -1;
+        return ia - ib;
+      });
+
+    const progLista = progRows as { estado: string; total: number }[];
+    const totalClientes = progLista.reduce((acc, r) => acc + Number(r.total || 0), 0);
+    const sinProgramar = Number(
+      progLista.find((r) => r.estado === 'SIN_PROGRAMAR')?.total || 0
+    );
+    const progEstados = ordenarEstados(
+      progLista
+        .filter((r) => r.estado !== 'SIN_PROGRAMAR' && r.estado !== '')
+        .map((r) => ({ estado: r.estado, total: Number(r.total || 0) }))
+    );
+
+    const opLista = ordenarEstados(
+      (opRows as { estado: string; total: number }[]).map((r) => ({
+        estado: r.estado,
+        total: Number(r.total || 0),
+      }))
+    );
+    const totalOperaciones = opLista.reduce((acc, r) => acc + r.total, 0);
+
+    const usrResumen = (usrRows as Record<string, number | null>[])[0] || {};
+
+    res.json({
+      programacion: {
+        total: totalClientes,
+        sin_programar: sinProgramar,
+        por_estado: progEstados,
+      },
+      operaciones: {
+        total: totalOperaciones,
+        por_estado: opLista,
+      },
+      usuarios: {
+        total: Number(usrResumen.total || 0),
+        tecnicos: Number(usrResumen.tecnicos || 0),
+        otros: Number(usrResumen.otros || 0),
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
   }
 });
 

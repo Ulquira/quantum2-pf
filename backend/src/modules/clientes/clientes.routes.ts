@@ -11,6 +11,7 @@ export const clientesRouter = Router();
 
 const CLIENTES_FROM_ULTIMA_OP = `
   FROM dev_CLIENTES c
+  LEFT JOIN dev_ZONAS_DISTRITO zd ON zd.distrito_norm = UPPER(TRIM(c.Distrito))
   LEFT JOIN (
     SELECT
       valida_cod_pedido,
@@ -29,7 +30,9 @@ const CLIENTES_FROM_ULTIMA_OP = `
 const CLIENTES_LIST_SELECT = `
   c.valida_cod_pedido, c.IDclientes, c.id_contrato, c.dni_cliente, c.nom_cliente,
   c.telefono, c.telefono_alternativo, c.correo_electronico, c.direccion_cliente,
-  c.coordenadas_direccion, c.Distrito, c.Zona, c.Poligono, c.tipo, c.horario,
+  c.coordenadas_direccion, c.Distrito,
+  COALESCE(NULLIF(TRIM(zd.zona), ''), NULLIF(TRIM(c.Zona), '')) AS Zona,
+  c.Poligono, c.tipo, c.horario,
   c.Campaña, c.Paquete, c.Mesh_modo, c.Agencia, c.fecha_registro, c.fecha_programacion,
   c.ctos_candidatas, c.detalle_predio,
   JSON_REMOVE(c.datos_comerciales_xls, '$.fila_original_completa') AS datos_comerciales_xls,
@@ -129,7 +132,7 @@ clientesRouter.get('/', async (req, res) => {
       return res.json(rows);
     }
 
-    const [[countRows], [distRows], [valRows], [estOpRows]] = await Promise.all([
+    const [[countRows], [distRows], [valRows], [estOpRows], [zonasRows]] = await Promise.all([
       dbPool.query(`SELECT COUNT(*) AS total ${CLIENTES_FROM_ULTIMA_OP} ${whereSql}`, params),
       dbPool.query(
         "SELECT DISTINCT Distrito FROM dev_CLIENTES WHERE Distrito IS NOT NULL AND TRIM(Distrito) <> '' ORDER BY Distrito ASC"
@@ -147,6 +150,9 @@ clientesRouter.get('/', async (req, res) => {
          WHERE es_ultimo_cod = 1 AND Estado IS NOT NULL AND TRIM(Estado) <> ''
          ORDER BY estado_op ASC`
       ),
+      dbPool
+        .query('SELECT nombre FROM dev_ZONAS_CATALOGO ORDER BY nombre ASC')
+        .catch(() => [[]]),
     ]);
 
     const total = Number((countRows as { total: number }[])[0]?.total || 0);
@@ -162,6 +168,7 @@ clientesRouter.get('/', async (req, res) => {
         distritos: (distRows as { Distrito: string }[]).map((r) => r.Distrito),
         estadosValidacion: (valRows as { estado_val: string }[]).map((r) => r.estado_val),
         estadosOperacion: (estOpRows as { estado_op: string }[]).map((r) => r.estado_op),
+        zonas: (zonasRows as { nombre: string }[]).map((r) => r.nombre),
       },
     });
   } catch (error) {

@@ -1,5 +1,5 @@
-// Etiqueta: Tabla modular de Clientes con Ultimo Estado Operativo en vivo, SubEstado y Cuadrilla
-import React from 'react';
+// Etiqueta: Tabla de Programacion con columna y filtro de Zona Operativa (sin columna Validacion)
+import React, { useMemo } from 'react';
 import { CalendarPlus, CheckCircle2, ChevronRight, Lock } from 'lucide-react';
 import type { ClienteUnico } from '../types/cliente.types';
 import {
@@ -7,119 +7,207 @@ import {
   obtenerModoMeshCliente,
   obtenerResumenCliente,
 } from '../utils/clienteJson';
+import { ColumnaFiltroHeader } from './ColumnaFiltroHeader';
 
 interface Props {
   clientes: ClienteUnico[];
+  filtroDistrito: string;
+  onDistritoChange: (val: string) => void;
+  distritos: string[];
+  filtroZona: string;
+  onZonaChange: (val: string) => void;
+  zonas: string[];
+  filtroMesh: string;
+  onMeshChange: (val: string) => void;
+  filtroEstado: string;
+  onEstadoChange: (val: string) => void;
+  estadosOperacion: string[];
   onSelectDetalle: (cliente: ClienteUnico) => void;
   onProgramar: (cliente: ClienteUnico) => void;
 }
 
+const OPCIONES_MESH = [
+  { value: 'SIN MESH', label: 'SIN MESH' },
+  { value: 'MESH', label: 'MESH' },
+  { value: 'MESH CABLEADO', label: 'MESH CABLEADO' },
+];
+
 const claseBadgeOperacion = (estado: string) => {
   const est = estado.toUpperCase();
   if (est === 'FINALIZADO') {
-    return {
-      pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
-      dot: 'bg-emerald-500',
-    };
+    return { pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80', dot: 'bg-emerald-500' };
   }
   if (est === 'CANCELADO' || est === 'SIN FACILIDADES TÉCNICAS' || est === 'INASISTENCIA') {
-    return {
-      pill: 'bg-pf-red/10 text-pf-red ring-1 ring-pf-red/20',
-      dot: 'bg-pf-red',
-    };
+    return { pill: 'bg-pf-red/10 text-pf-red ring-1 ring-pf-red/20', dot: 'bg-pf-red' };
   }
   if (
-    est === 'PROGRAMADO' ||
-    est === 'EN CAMINO' ||
-    est === 'EN PROCESO' ||
-    est === 'REPROGRAMA' ||
-    est === 'REGESTION' ||
-    est === 'RESCATE' ||
-    est === 'AUSENTE'
+    ['PROGRAMADO', 'EN CAMINO', 'EN PROCESO', 'REPROGRAMA', 'REGESTION', 'RESCATE', 'AUSENTE'].includes(
+      est
+    )
   ) {
-    return {
-      pill: 'bg-pf-yellow/20 text-slate-900 ring-1 ring-pf-yellow/40',
-      dot: 'bg-pf-yellow',
-    };
+    return { pill: 'bg-pf-yellow/20 text-slate-900 ring-1 ring-pf-yellow/40', dot: 'bg-pf-yellow' };
   }
-  return {
-    pill: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200/80',
-    dot: 'bg-slate-400',
-  };
+  return { pill: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200/80', dot: 'bg-slate-400' };
 };
 
 const limpiarHorario = (tramo?: string | null): string => {
-  if (!tramo) return '';
-  const t = tramo.trim();
-  if (t === '00:00' || t === '00:00:00') return '';
-  return t;
+  const t = (tramo || '').trim();
+  return t === '00:00' || t === '00:00:00' ? '' : t;
 };
 
 export const ClientesTable: React.FC<Props> = ({
   clientes,
+  filtroDistrito,
+  onDistritoChange,
+  distritos,
+  filtroZona,
+  onZonaChange,
+  zonas,
+  filtroMesh,
+  onMeshChange,
+  filtroEstado,
+  onEstadoChange,
+  estadosOperacion,
   onSelectDetalle,
   onProgramar,
 }) => {
+  const opcionesDistrito = useMemo(
+    () => distritos.map((d) => ({ value: d, label: d })),
+    [distritos]
+  );
+
+  const opcionesZona = useMemo(() => {
+    const unicas = new Set<string>(zonas);
+    clientes.forEach((c) => {
+      const z = (c.Zona || '').trim().toUpperCase();
+      if (z) unicas.add(z);
+    });
+    return [
+      { value: 'SIN_ZONA', label: 'SIN ZONA' },
+      ...Array.from(unicas)
+        .sort()
+        .map((z) => ({ value: z, label: z })),
+    ];
+  }, [zonas, clientes]);
+
+  const opcionesEstado = useMemo(
+    () => [
+      { value: 'SIN_PROGRAMAR', label: 'SIN PROGRAMAR' },
+      { value: 'EN_GESTION', label: 'EN GESTIÓN ACTIVA' },
+      ...estadosOperacion.map((est) => ({ value: est, label: est })),
+    ],
+    [estadosOperacion]
+  );
+
+  const clientesVisibles = useMemo(
+    () =>
+      clientes.filter((c) => {
+        const okMesh = filtroMesh === 'TODOS' || obtenerModoMeshCliente(c) === filtroMesh;
+        const zonaCli = (c.Zona || '').trim().toUpperCase();
+        const okZona =
+          filtroZona === 'TODOS'
+            ? true
+            : filtroZona === 'SIN_ZONA'
+            ? !zonaCli
+            : zonaCli === filtroZona;
+        return okMesh && okZona;
+      }),
+    [clientes, filtroMesh, filtroZona]
+  );
+
   return (
     <div className="pf-card overflow-x-auto">
       <table className="w-full text-left border-collapse text-[13px]">
         <thead>
           <tr className="border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400 bg-slate-50/80">
-            <th className="py-3.5 px-4">Pedido</th>
-            <th className="py-3.5 px-4">Agenda</th>
-            <th className="py-3.5 px-4">Cliente / DNI</th>
-            <th className="py-3.5 px-4">Distrito</th>
-            <th className="py-3.5 px-4">Plan / Mesh</th>
-            <th className="py-3.5 px-4">Validación</th>
-            <th className="py-3.5 px-4">Comentario / Validador</th>
-            <th className="py-3.5 px-4">Último Estado</th>
-            <th className="py-3.5 px-4 text-right">Acción</th>
+            <th className="py-3 px-4">Pedido</th>
+            <th className="py-3 px-4">Agenda</th>
+            <th className="py-3 px-4">Cliente / DNI</th>
+            <th className="py-3 px-4">
+              <ColumnaFiltroHeader
+                titulo="Distrito"
+                valor={filtroDistrito}
+                opciones={opcionesDistrito}
+                onChange={onDistritoChange}
+              />
+            </th>
+            <th className="py-3 px-4">
+              <ColumnaFiltroHeader
+                titulo="Zona"
+                valor={filtroZona}
+                opciones={opcionesZona}
+                onChange={onZonaChange}
+              />
+            </th>
+            <th className="py-3 px-4">
+              <ColumnaFiltroHeader
+                titulo="Plan / Mesh"
+                valor={filtroMesh}
+                opciones={OPCIONES_MESH}
+                onChange={onMeshChange}
+              />
+            </th>
+            <th className="py-3 px-4">Comentario / Validador</th>
+            <th className="py-3 px-4">
+              <ColumnaFiltroHeader
+                titulo="Último Estado"
+                valor={filtroEstado}
+                opciones={opcionesEstado}
+                onChange={onEstadoChange}
+              />
+            </th>
+            <th className="py-3 px-4 text-right">Acción</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {clientes.length === 0 && (
+          {clientesVisibles.length === 0 && (
             <tr>
               <td colSpan={9} className="py-14 text-center text-xs font-medium text-slate-400">
                 Sin resultados para los filtros seleccionados.
               </td>
             </tr>
           )}
-          {clientes.map((c) => {
+          {clientesVisibles.map((c) => {
             const com = obtenerComercialCliente(c);
             const resumen = obtenerResumenCliente(c);
             const modoMesh = obtenerModoMeshCliente(c);
-
             const conteoVisitas = Number(c.total_visitas ?? resumen.conteo_operaciones ?? 0);
             const ultimoEstado = (c.ultimo_estado_op || '').trim().toUpperCase();
             const ultimoSubEstado = (c.ultimo_subestado_op || '').trim();
+            const zonaActual = (c.Zona || '').trim().toUpperCase();
+
+            const estadoVal = (com.estado_validacion || '-').trim().toUpperCase();
+            const esAprobado = estadoVal.includes('APROBADO');
             const esFinalizado = ultimoEstado === 'FINALIZADO';
             const enCampo = ultimoEstado === 'EN CAMINO' || ultimoEstado === 'EN PROCESO';
             const enCurso = ['PENDIENTE', 'PROGRAMADO', 'REGESTION'].includes(ultimoEstado);
 
-            const estadoVal = (com.estado_validacion || '-').toUpperCase();
-            const esAprobado = estadoVal.includes('APROBADO');
-
-            const fechaMostrar = (c.ultima_fecha_gestion || c.fecha_programacion || '').slice(0, 10) || '-';
+            const fechaMostrar =
+              (c.ultima_fecha_gestion || c.fecha_programacion || '').slice(0, 10) || '-';
             const tramoMostrar = limpiarHorario(c.ultimo_tramo) || limpiarHorario(c.horario);
             const badgeOp = claseBadgeOperacion(ultimoEstado);
 
             return (
               <tr
                 key={c.valida_cod_pedido}
-                onClick={() => onSelectDetalle(c)}
-                className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
+                onClick={() => {
+                  if (esAprobado) onSelectDetalle(c);
+                }}
+                className={`transition-colors ${
+                  esAprobado
+                    ? 'hover:bg-slate-50/90 cursor-pointer group'
+                    : 'bg-slate-50/40 opacity-75 cursor-not-allowed'
+                }`}
               >
                 <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
                   {c.valida_cod_pedido}
                 </td>
-
                 <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
                   <div className="font-mono font-semibold text-slate-800 text-xs">{fechaMostrar}</div>
                   {tramoMostrar && (
                     <div className="text-[11px] font-mono text-slate-400">{tramoMostrar}</div>
                   )}
                 </td>
-
                 <td className="py-3.5 px-4">
                   <div className="font-semibold text-slate-900">{c.nom_cliente}</div>
                   <div className="text-xs text-slate-500 font-mono tabular-nums">
@@ -127,14 +215,21 @@ export const ClientesTable: React.FC<Props> = ({
                     {c.telefono ? ` · ${c.telefono}` : ''}
                   </div>
                 </td>
-
                 <td className="py-3.5 px-4 font-semibold text-slate-700 text-xs whitespace-nowrap">
                   {c.Distrito}
                 </td>
-
-                <td className="py-3.5 px-4">
+                <td className="py-3.5 px-4 whitespace-nowrap">
+                  {zonaActual ? (
+                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-900/6 text-slate-800 border border-slate-200/80">
+                      {zonaActual}
+                    </span>
+                  ) : (
+                    <span className="text-[11px] font-medium text-slate-400">Sin zona</span>
+                  )}
+                </td>
+                <td className="py-3.5 px-4 min-w-[180px]">
                   <div
-                    className="text-xs font-medium text-slate-700 truncate max-w-[175px]"
+                    className="text-xs font-medium text-slate-700 line-clamp-1"
                     title={c.Paquete || c.Campaña || ''}
                   >
                     {c.Paquete || c.Campaña || '-'}
@@ -151,37 +246,17 @@ export const ClientesTable: React.FC<Props> = ({
                     {modoMesh}
                   </span>
                 </td>
-
-                <td className="py-3.5 px-4 whitespace-nowrap">
-                  <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
-                      esAprobado
-                        ? 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80'
-                        : estadoVal === '-'
-                        ? 'bg-slate-100 text-slate-500'
-                        : 'bg-pf-red/10 text-pf-red ring-1 ring-pf-red/20'
-                    }`}
-                  >
-                    <span
-                      className={`w-1.5 h-1.5 rounded-full ${
-                        esAprobado ? 'bg-emerald-500' : estadoVal === '-' ? 'bg-slate-400' : 'bg-pf-red'
-                      }`}
-                    />
-                    {estadoVal}
-                  </span>
-                </td>
-
-                <td className="py-3.5 px-4 max-w-[215px]">
+                <td className="py-3.5 px-4 min-w-[240px] max-w-[380px]">
                   {com.comentario_validador && (
                     <div
-                      className="text-xs font-medium text-slate-800 truncate"
+                      className="text-xs font-medium text-slate-800 line-clamp-1"
                       title={com.comentario_validador}
                     >
                       Val: {com.comentario_validador}
                     </div>
                   )}
                   {com.comentario && (
-                    <div className="text-xs text-slate-500 truncate" title={com.comentario}>
+                    <div className="text-xs text-slate-500 line-clamp-1" title={com.comentario}>
                       Com: {com.comentario}
                     </div>
                   )}
@@ -189,7 +264,6 @@ export const ClientesTable: React.FC<Props> = ({
                     <span className="text-xs text-slate-300">—</span>
                   )}
                 </td>
-
                 <td className="py-3.5 px-4 whitespace-nowrap">
                   {ultimoEstado ? (
                     <div className="space-y-0.5">
@@ -208,10 +282,8 @@ export const ClientesTable: React.FC<Props> = ({
                       </div>
                       {(c.ultima_cuadrilla || ultimoSubEstado) && (
                         <div
-                          className="text-[11px] text-slate-400 max-w-[195px] truncate"
-                          title={
-                            [c.ultima_cuadrilla, ultimoSubEstado].filter(Boolean).join(' · ')
-                          }
+                          className="text-[11px] text-slate-400 max-w-[280px] truncate"
+                          title={[c.ultima_cuadrilla, ultimoSubEstado].filter(Boolean).join(' · ')}
                         >
                           {c.ultima_cuadrilla ? (
                             <span className="font-semibold text-slate-600">
@@ -230,47 +302,52 @@ export const ClientesTable: React.FC<Props> = ({
                     </span>
                   )}
                 </td>
-
                 <td
                   className="py-3.5 px-4 text-right whitespace-nowrap"
                   onClick={(e) => e.stopPropagation()}
                 >
-                  <div className="inline-flex items-center gap-1.5">
-                    {esFinalizado ? (
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200/70">
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        Instalado
-                      </span>
-                    ) : enCampo ? (
+                  {!esAprobado ? (
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 bg-slate-100 px-3 py-1.5 rounded-lg border border-slate-200/80 select-none cursor-not-allowed">
+                      <Lock className="w-3.5 h-3.5" />
+                      Sin validar
+                    </span>
+                  ) : (
+                    <div className="inline-flex items-center gap-1.5">
+                      {esFinalizado ? (
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 bg-emerald-50 px-2.5 py-1.5 rounded-lg border border-emerald-200/70">
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                          Instalado
+                        </span>
+                      ) : enCampo ? (
+                        <button
+                          type="button"
+                          onClick={() => onProgramar(c)}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-pf-yellow/20 hover:bg-pf-yellow/30 px-3 py-1.5 rounded-lg border border-pf-yellow/40 transition cursor-pointer"
+                        >
+                          <Lock className="w-3.5 h-3.5 text-pf-red" />
+                          En campo
+                        </button>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => onProgramar(c)}
+                          className={`${
+                            enCurso ? 'pf-btn-secondary' : 'pf-btn-primary'
+                          } inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer`}
+                        >
+                          <CalendarPlus className="w-3.5 h-3.5" />
+                          {conteoVisitas > 0 ? 'Reprogramar' : 'Programar'}
+                        </button>
+                      )}
                       <button
                         type="button"
-                        onClick={() => onProgramar(c)}
-                        title="Ver historial (bloqueado en campo)"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-800 bg-pf-yellow/20 hover:bg-pf-yellow/30 px-3 py-1.5 rounded-lg border border-pf-yellow/40 transition cursor-pointer"
+                        onClick={() => onSelectDetalle(c)}
+                        className="p-1.5 text-slate-400 group-hover:text-pf-red group-hover:translate-x-0.5 transition cursor-pointer"
                       >
-                        <Lock className="w-3.5 h-3.5 text-pf-red" />
-                        En campo
+                        <ChevronRight className="w-4 h-4" />
                       </button>
-                    ) : (
-                      <button
-                        type="button"
-                        onClick={() => onProgramar(c)}
-                        className={`${
-                          enCurso ? 'pf-btn-secondary' : 'pf-btn-primary'
-                        } inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer`}
-                      >
-                        <CalendarPlus className="w-3.5 h-3.5" />
-                        {conteoVisitas > 0 ? 'Reprogramar' : 'Programar'}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => onSelectDetalle(c)}
-                      className="p-1.5 text-slate-400 group-hover:text-pf-red group-hover:translate-x-0.5 transition cursor-pointer"
-                    >
-                      <ChevronRight className="w-4 h-4" />
-                    </button>
-                  </div>
+                    </div>
+                  )}
                 </td>
               </tr>
             );

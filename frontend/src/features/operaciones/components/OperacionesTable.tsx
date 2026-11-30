@@ -99,8 +99,12 @@ export const OperacionesTable: React.FC<Props> = ({ ordenes, onSelectOrden }) =>
                   {o.Distrito || '-'}
                 </td>
 
-                <td className="py-3.5 px-4">
-                  <div className="text-xs font-medium text-slate-700 truncate max-w-[165px]">
+                {/* Etiqueta: Columna fluida de Plan en Operaciones */}
+                <td className="py-3.5 px-4 min-w-[180px]">
+                  <div
+                    className="text-xs font-medium text-slate-700 line-clamp-1"
+                    title={o.Paquete || o.Campaña || ''}
+                  >
                     {o.Paquete || o.Campaña || '-'}
                   </div>
                   <span
@@ -140,7 +144,7 @@ export const OperacionesTable: React.FC<Props> = ({ ordenes, onSelectOrden }) =>
                     {o.Estado}
                   </span>
                   {o.SubEstado && (
-                    <div className="text-[11px] text-slate-400 mt-0.5 max-w-[190px] truncate" title={o.SubEstado}>
+                    <div className="text-[11px] text-slate-400 mt-0.5 max-w-[280px] truncate" title={o.SubEstado}>
                       {o.SubEstado}
                     </div>
                   )}

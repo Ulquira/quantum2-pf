@@ -40,7 +40,7 @@ export const ClienteDetalleDrawer: React.FC<Props> = ({ cliente, onClose, onProg
   );
   const ultimoEstadoOp = (cliente.ultimo_estado_op || '').trim().toUpperCase();
   const modoMesh = obtenerModoMeshCliente(cliente);
-  const estadoVal = (comercial.estado_validacion || 'APROBADO').toUpperCase();
+  const estadoVal = (comercial.estado_validacion || 'SIN VALIDACIÓN').trim().toUpperCase();
   const esAprobado = estadoVal.includes('APROBADO');
 
   const coordenadasMapa =
@@ -279,7 +279,12 @@ export const ClienteDetalleDrawer: React.FC<Props> = ({ cliente, onClose, onProg
             Visitas: <strong className="font-mono text-slate-900">{conteoVisitas}</strong>
           </span>
 
-          {ultimoEstadoOp === 'FINALIZADO' ? (
+          {!esAprobado ? (
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400 bg-slate-100 px-3.5 py-2 rounded-xl border border-slate-200 select-none cursor-not-allowed">
+              <Lock className="w-3.5 h-3.5" />
+              Sin validar
+            </span>
+          ) : ultimoEstadoOp === 'FINALIZADO' ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-700 bg-emerald-50 px-3.5 py-2 rounded-xl border border-emerald-200">
               <CheckCircle2 className="w-4 h-4" />
               Instalado

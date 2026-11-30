@@ -1,55 +1,44 @@
-// Etiqueta: Barra minimalista de filtros con selector del ultimo estado operativo real
+// Etiqueta: Barra superior con buscador, selector de Validacion y rango de fechas
 import React from 'react';
 import { Search, X } from 'lucide-react';
 
 interface Props {
   busqueda: string;
   onBusquedaChange: (val: string) => void;
-  filtroDistrito: string;
-  onDistritoChange: (val: string) => void;
-  distritos: string[];
   filtroValidacion: string;
   onValidacionChange: (val: string) => void;
   estadosValidacion: string[];
-  filtroEstado: string;
-  onEstadoChange: (val: string) => void;
-  estadosOperacion: string[];
   fechaDesde: string;
   onFechaDesdeChange: (val: string) => void;
   fechaHasta: string;
   onFechaHastaChange: (val: string) => void;
+  hayFiltrosColumna: boolean;
   onLimpiar: () => void;
 }
 
 export const ClientesFiltrosBar: React.FC<Props> = ({
   busqueda,
   onBusquedaChange,
-  filtroDistrito,
-  onDistritoChange,
-  distritos,
   filtroValidacion,
   onValidacionChange,
   estadosValidacion,
-  filtroEstado,
-  onEstadoChange,
-  estadosOperacion,
   fechaDesde,
   onFechaDesdeChange,
   fechaHasta,
   onFechaHastaChange,
+  hayFiltrosColumna,
   onLimpiar,
 }) => {
   const hayFiltros =
     busqueda !== '' ||
-    filtroDistrito !== 'TODOS' ||
     filtroValidacion !== 'TODOS' ||
-    filtroEstado !== 'TODOS' ||
     fechaDesde !== '' ||
-    fechaHasta !== '';
+    fechaHasta !== '' ||
+    hayFiltrosColumna;
 
   return (
     <div className="pf-card p-3 flex flex-wrap items-center gap-2.5">
-      <div className="relative flex-1 min-w-[230px]">
+      <div className="relative flex-1 min-w-[240px]">
         <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
         <input
           type="text"
@@ -61,37 +50,9 @@ export const ClientesFiltrosBar: React.FC<Props> = ({
       </div>
 
       <select
-        value={filtroEstado}
-        onChange={(e) => onEstadoChange(e.target.value)}
-        className="pf-input px-3 py-2 text-xs font-semibold text-slate-800"
-      >
-        <option value="TODOS">Último Estado: Todos</option>
-        <option value="SIN_PROGRAMAR">SIN PROGRAMAR</option>
-        <option value="EN_GESTION">EN GESTIÓN ACTIVA</option>
-        {estadosOperacion.map((est) => (
-          <option key={est} value={est}>
-            {est}
-          </option>
-        ))}
-      </select>
-
-      <select
-        value={filtroDistrito}
-        onChange={(e) => onDistritoChange(e.target.value)}
-        className="pf-input px-3 py-2 text-xs font-medium text-slate-700"
-      >
-        <option value="TODOS">Distrito: Todos</option>
-        {distritos.map((d) => (
-          <option key={d} value={d}>
-            {d}
-          </option>
-        ))}
-      </select>
-
-      <select
         value={filtroValidacion}
         onChange={(e) => onValidacionChange(e.target.value)}
-        className="pf-input px-3 py-2 text-xs font-medium text-slate-700"
+        className="pf-input px-3 py-2 text-xs font-semibold text-slate-800"
       >
         <option value="TODOS">Validación: Todas</option>
         {estadosValidacion.map((ev) => (
@@ -125,7 +86,7 @@ export const ClientesFiltrosBar: React.FC<Props> = ({
           onClick={onLimpiar}
           className="flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-pf-red hover:bg-pf-red/8 rounded-lg transition cursor-pointer"
         >
-          <X className="w-3.5 h-3.5" /> Limpiar
+          <X className="w-3.5 h-3.5" /> Limpiar filtros
         </button>
       )}
     </div>

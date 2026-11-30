@@ -6,6 +6,7 @@ import { ClientesView } from './features/clientes/components/ClientesView';
 import { OperacionesView } from './features/operaciones/components/OperacionesView';
 import { UsuariosView } from './features/usuarios/components/UsuariosView';
 import { ConfiguracionView } from './features/configuracion/components/ConfiguracionView';
+import { ZonasConfigView } from './features/configuracion/components/ZonasConfigView';
 import { LoginView } from './features/auth/components/LoginView';
 import { TecnicoApkView } from './features/tecnico-apk/components/TecnicoApkView';
 import type { SesionUsuario } from './features/auth/types/auth.types';
@@ -50,10 +51,10 @@ export const App: React.FC = () => {
   const rutaPorDefecto = sesion.rol === 'PARTNER' ? '/operaciones' : '/clientes';
 
   return (
-    <div className="flex min-h-screen bg-[#F6F7F9] text-slate-900">
+    <div className="flex w-full min-h-screen bg-[#F6F7F9] text-slate-900">
       <Sidebar usuario={sesion} onLogout={cerrarSesion} />
 
-      <main className="flex-1 min-w-0 max-w-[1680px]">
+      <main className="flex-1 min-w-0 w-full">
         <Routes>
           <Route
             path="/clientes"
@@ -61,6 +62,7 @@ export const App: React.FC = () => {
           />
           <Route path="/operaciones" element={<OperacionesView />} />
           <Route path="/usuarios" element={<UsuariosView />} />
+          <Route path="/configuracion/zonas" element={<ZonasConfigView />} />
           <Route path="/configuracion" element={<ConfiguracionView />} />
           <Route path="*" element={<Navigate to={rutaPorDefecto} replace />} />
         </Routes>

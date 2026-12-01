@@ -18,6 +18,10 @@ import type { CatalogoEstado } from '../../configuracion/types/configuracion.typ
 import { esOrdenCerrada } from '../../operaciones/utils/operacionJson';
 import { OrdenEjecucionApk } from './OrdenEjecucionApk';
 import { TecnicoMenuDrawer, type SeccionMenuApk } from './TecnicoMenuDrawer';
+import {
+  EstadisticasDiaApkView,
+  type FiltroPeriodoStats,
+} from './EstadisticasDiaApkView';
 import { useMonitoreoJornada } from '../hooks/useMonitoreoJornada';
 import { apiClient } from '../../../lib/apiClient';
 import { flushOfflineQueue, getPendingItems } from '../services/offlineQueue';
@@ -37,7 +41,9 @@ const badgeEstadoMovil = (estado: string) => {
 
 export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
   const [menuAbierto, setMenuAbierto] = useState(false);
-  const [seccionMenu, setSeccionMenu] = useState<SeccionMenuApk>('ORDENES');
+  const [seccionMenu, setSeccionMenu] = useState<SeccionMenuApk>('RESUMEN');
+  const [periodoStats, setPeriodoStats] = useState<FiltroPeriodoStats>('HOY');
+  const [fechaStats, setFechaStats] = useState('');
   const [tab, setTab] = useState<'PENDIENTES' | 'CERRADAS'>('PENDIENTES');
   const [busqueda, setBusqueda] = useState('');
   const [filtroFecha, setFiltroFecha] = useState('');
@@ -264,9 +270,78 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
           />
         ) : (
           <div className="space-y-3">
-            {/* Etiqueta: Control de Jornada (Conexion/Desconexion + GPS continuo) */}
-            
+        {/* Etiqueta: Control de Jornada (Conexion/Desconexion + GPS continuo) */}
 
+        {seccionMenu === 'RESUMEN' ? (
+          <EstadisticasDiaApkView
+            usuario={usuario}
+            periodo={periodoStats}
+            onPeriodoChange={setPeriodoStats}
+            fechaFiltro={fechaStats}
+            onFechaFiltroChange={setFechaStats}
+            totalAsignadas={
+              typeof ordenes !== 'undefined'
+                ? ordenes.filter((o) => {
+                    const f = String(o.Fecha_Gestion || '').slice(0, 10);
+                    const okFecha = fechaStats
+                      ? f === fechaStats
+                      : periodoStats === 'HOY'
+                      ? f === new Date().toLocaleDateString('en-CA')
+                      : true;
+                    const est = String(o.Estado || '').trim().toUpperCase();
+                    const cerrada = [
+                      'FINALIZADO',
+                      'CANCELADO',
+                      'SIN FACILIDADES TÉCNICAS',
+                      'INASISTENCIA',
+                      'REPROGRAMA',
+                      'AUSENTE',
+                      'RESCATE',
+                    ].includes(est);
+                    return okFecha && !cerrada;
+                  }).length
+                : Number(conteoAsignadas ?? 0)
+            }
+            totalCerradas={
+              typeof ordenes !== 'undefined'
+                ? ordenes.filter((o) => {
+                    const f = String(o.Fecha_Gestion || '').slice(0, 10);
+                    const okFecha = fechaStats
+                      ? f === fechaStats
+                      : periodoStats === 'HOY'
+                      ? f === new Date().toLocaleDateString('en-CA')
+                      : true;
+                    const est = String(o.Estado || '').trim().toUpperCase();
+                    const cerrada = [
+                      'FINALIZADO',
+                      'CANCELADO',
+                      'SIN FACILIDADES TÉCNICAS',
+                      'INASISTENCIA',
+                      'REPROGRAMA',
+                      'AUSENTE',
+                      'RESCATE',
+                    ].includes(est);
+                    return okFecha && cerrada;
+                  }).length
+                : Number(conteoCerradas ?? 0)
+            }
+            totalFinalizadas={
+              typeof ordenes !== 'undefined'
+                ? ordenes.filter((o) => {
+                    const f = String(o.Fecha_Gestion || '').slice(0, 10);
+                    const okFecha = fechaStats
+                      ? f === fechaStats
+                      : periodoStats === 'HOY'
+                      ? f === new Date().toLocaleDateString('en-CA')
+                      : true;
+                    return okFecha && String(o.Estado || '').trim().toUpperCase() === 'FINALIZADO';
+                  }).length
+                : 0
+            }
+            onIrAOrdenes={() => setSeccionMenu('ORDENES')}
+          />
+        ) : (
+          <>
             {/* Pestañas Asignadas / Cerradas */}
             <div className="grid grid-cols-2 bg-neutral-200/75 p-1 rounded-xl text-xs font-bold">
               <button
@@ -385,11 +460,13 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
               })}
 
               {ordenesFiltradas.length === 0 && (
-                <div className="bg-white rounded-2xl border border-neutral-200 p-10 text-center text-xs font-semibold text-pf-gray">
+                <div className="bg-white p-8 rounded-2xl border border-neutral-200 text-center text-xs text-pf-gray">
                   No se encontraron órdenes con este filtro
                 </div>
               )}
             </div>
+          </>
+        )}
           </div>
         )}
       </main>

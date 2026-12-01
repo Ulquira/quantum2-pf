@@ -4,6 +4,7 @@ import {
   X,
   ClipboardList,
   LogOut,
+
   MapPin,
   Building2,
   Users,
@@ -13,7 +14,7 @@ import {
 import { PeruFibraLogo } from '../../../components/brand/PeruFibraLogo';
 import type { SesionUsuario } from '../../auth/types/auth.types';
 
-export type SeccionMenuApk = 'ORDENES';
+export type SeccionMenuApk = 'RESUMEN' | 'ORDENES';
 
 interface Props {
   abierto: boolean;
@@ -33,6 +34,7 @@ const ITEMS_MENU_APK: {
   label: string;
   icon: React.FC<{ className?: string }>;
 }[] = [
+  { id: 'RESUMEN', label: 'Resumen del Día', icon: ClipboardList },
   { id: 'ORDENES', label: 'Mis Órdenes', icon: ClipboardList },
 ];
 

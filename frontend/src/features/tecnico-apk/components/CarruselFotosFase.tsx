@@ -1,10 +1,9 @@
-// Etiqueta: Lista minimalista de tareas con boton lateral de camara y tira desplegable de miniaturas + burbuja
+// Etiqueta: Lista minimalista de tareas por fase con botones de Galeria y Camara + tira de miniaturas
 import React, { useState } from 'react';
-import { Camera, CheckCircle2, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, ImagePlus, Loader2, Trash2, X } from 'lucide-react';
 import type { EvidenciaItem, SeccionApkId } from '../types/apk.types';
-import { comprimirImagenCamara } from '../utils/fasesApk';
+import { capturarFotoCamara, seleccionarFotosGaleria } from '../utils/camaraGaleriaApk';
 
-// Etiqueta: Formateador visual a tipo oracion conservando siglas tecnicas FTTH
 const SIGLAS_TECNICAS: Record<string, string> = {
   cto: 'CTO',
   ont: 'ONT',
@@ -23,7 +22,6 @@ const formatearNombreTarea = (texto: string): string => {
     .trim();
 
   if (!limpio) return texto;
-
   const conSiglas = limpio.replace(/\b(cto|ont|pm|sn|mesh)\b/g, (m) => SIGLAS_TECNICAS[m] || m);
   return conSiglas.charAt(0).toUpperCase() + conSiglas.slice(1);
 };
@@ -49,24 +47,31 @@ export const CarruselFotosFase: React.FC<Props> = ({
   const [borrandoId, setBorrandoId] = useState<number | null>(null);
   const [vistaAmpliada, setVistaAmpliada] = useState<EvidenciaItem | null>(null);
 
-  const manejarCapturaMultiple = async (
-    tipoFoto: string,
-    e: React.ChangeEvent<HTMLInputElement>
-  ) => {
-    const archivos = Array.from(e.target.files || []);
-    if (archivos.length === 0) return;
-
-    setSubiendoTarea(tipoFoto);
+  const manejarCamara = async (tipoFoto: string) => {
     try {
-      for (const file of archivos) {
-        const comprimida = await comprimirImagenCamara(file);
-        await onSubirFoto(seccion, tipoFoto, comprimida);
+      const dataUrl = await capturarFotoCamara();
+      if (!dataUrl) return;
+      setSubiendoTarea(tipoFoto);
+      await onSubirFoto(seccion, tipoFoto, dataUrl);
+    } catch (err) {
+      alert((err as Error).message);
+    } finally {
+      setSubiendoTarea(null);
+    }
+  };
+
+  const manejarGaleria = async (tipoFoto: string) => {
+    try {
+      const fotos = await seleccionarFotosGaleria(true);
+      if (fotos.length === 0) return;
+      setSubiendoTarea(tipoFoto);
+      for (const dataUrl of fotos) {
+        await onSubirFoto(seccion, tipoFoto, dataUrl);
       }
     } catch (err) {
       alert((err as Error).message);
     } finally {
       setSubiendoTarea(null);
-      e.target.value = '';
     }
   };
 
@@ -96,13 +101,10 @@ export const CarruselFotosFase: React.FC<Props> = ({
             <div
               key={tarea}
               className={`rounded-xl border px-3 py-2.5 transition ${
-                cumplida
-                  ? 'bg-white border-emerald-200'
-                  : 'bg-neutral-50/70 border-neutral-200'
+                cumplida ? 'bg-white border-emerald-200' : 'bg-neutral-50/70 border-neutral-200'
               }`}
             >
-              {/* Fila compacta: Nombre completo legible a la izquierda + Boton camara a la derecha */}
-              <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center justify-between gap-2.5">
                 <div className="min-w-0 flex-1 flex items-start gap-2">
                   {cumplida ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
@@ -117,28 +119,35 @@ export const CarruselFotosFase: React.FC<Props> = ({
                 </div>
 
                 {!bloqueado ? (
-                  <label
-                    className={`shrink-0 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition ${
-                      cumplida
-                        ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
-                        : 'bg-pf-red text-white hover:bg-pf-red-hover'
-                    }`}
-                  >
-                    {cargando ? (
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                    ) : (
-                      <Camera className="w-3.5 h-3.5" />
-                    )}
-                    <span>{cumplida ? `${fotosTarea.length}` : 'Foto'}</span>
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      onChange={(e) => manejarCapturaMultiple(tarea, e)}
+                  <div className="shrink-0 flex items-center gap-1.5">
+                    <button
+                      type="button"
                       disabled={cargando}
-                      className="hidden"
-                    />
-                  </label>
+                      onClick={() => manejarGaleria(tarea)}
+                      title="Galería"
+                      className="inline-flex items-center justify-center p-2 rounded-lg border border-neutral-200 bg-white hover:border-pf-red/40 text-neutral-700 hover:text-pf-red transition cursor-pointer disabled:opacity-50"
+                    >
+                      <ImagePlus className="w-3.5 h-3.5" />
+                    </button>
+
+                    <button
+                      type="button"
+                      disabled={cargando}
+                      onClick={() => manejarCamara(tarea)}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-[11px] font-bold cursor-pointer transition disabled:opacity-50 ${
+                        cumplida
+                          ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100'
+                          : 'bg-pf-red text-white hover:bg-pf-red-hover'
+                      }`}
+                    >
+                      {cargando ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Camera className="w-3.5 h-3.5" />
+                      )}
+                      <span>{cumplida ? `${fotosTarea.length}` : 'Foto'}</span>
+                    </button>
+                  </div>
                 ) : (
                   <span className="shrink-0 text-[10px] font-bold text-pf-gray">
                     {fotosTarea.length}
@@ -146,7 +155,6 @@ export const CarruselFotosFase: React.FC<Props> = ({
                 )}
               </div>
 
-              {/* Tira de miniaturas + burbuja "+" (solo se despliega cuando ya hay fotos) */}
               {cumplida && (
                 <div className="mt-2.5 pt-2 border-t border-neutral-100 flex items-center gap-2 overflow-x-auto no-scrollbar">
                   {fotosTarea.map((ev, i) => {
@@ -181,27 +189,6 @@ export const CarruselFotosFase: React.FC<Props> = ({
                       </div>
                     );
                   })}
-
-                  {!bloqueado && (
-                    <label
-                      title="Agregar otra foto"
-                      className="shrink-0 w-11 h-11 rounded-full border-2 border-dashed border-pf-red/40 bg-pf-red/5 hover:bg-pf-red/10 text-pf-red flex items-center justify-center cursor-pointer transition"
-                    >
-                      {cargando ? (
-                        <Loader2 className="w-4 h-4 animate-spin" />
-                      ) : (
-                        <Plus className="w-4 h-4" />
-                      )}
-                      <input
-                        type="file"
-                        accept="image/*"
-                        multiple
-                        onChange={(e) => manejarCapturaMultiple(tarea, e)}
-                        disabled={cargando}
-                        className="hidden"
-                      />
-                    </label>
-                  )}
                 </div>
               )}
             </div>
@@ -209,7 +196,6 @@ export const CarruselFotosFase: React.FC<Props> = ({
         })}
       </div>
 
-      {/* Visor ampliado al tocar cualquier miniatura */}
       {vistaAmpliada && (
         <div
           onClick={() => setVistaAmpliada(null)}

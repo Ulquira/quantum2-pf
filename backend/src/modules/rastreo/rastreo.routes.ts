@@ -16,7 +16,34 @@ const validarCoord = (lat: unknown, lng: unknown): { lat: number; lng: number } 
   if (!Number.isFinite(nLat) || !Number.isFinite(nLng)) return null;
   if (Math.abs(nLat) > 90 || Math.abs(nLng) > 180) return null;
   if (nLat === 0 && nLng === 0) return null;
+  // Rango geografico del Peru para filtrar coordenadas falsas/fuera de operacion
+  if (nLat < -19.0 || nLat > 0.5 || nLng < -82.0 || nLng > -68.0) return null;
   return { lat: Number(nLat.toFixed(7)), lng: Number(nLng.toFixed(7)) };
+};
+
+const esSaltoSospechosoServidor = (
+  prevLat: number | null,
+  prevLng: number | null,
+  prevActualizacion: string | undefined,
+  nuevaLat: number,
+  nuevaLng: number
+): boolean => {
+  if (prevLat === null || prevLng === null || !prevActualizacion) return false;
+  const prevMs = new Date(prevActualizacion.replace(' ', 'T') + 'Z').getTime();
+  if (!Number.isFinite(prevMs)) return false;
+
+  const dtSeg = Math.max(1, (Date.now() - prevMs) / 1000);
+  const dLat = ((nuevaLat - prevLat) * Math.PI) / 180;
+  const dLng = ((nuevaLng - prevLng) * Math.PI) / 180;
+  const rM = 6371000;
+  const a =
+    Math.sin(dLat / 2) ** 2 +
+    Math.cos((prevLat * Math.PI) / 180) *
+      Math.cos((nuevaLat * Math.PI) / 180) *
+      Math.sin(dLng / 2) ** 2;
+  const distMetros = 2 * rM * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return distMetros > 3000 && distMetros / dtSeg > 55;
 };
 
 // Etiqueta: Hora y fecha actual en zona horaria de Peru (America/Lima)
@@ -228,8 +255,8 @@ rastreoRouter.post('/jornada/iniciar', async (req, res) => {
       en_jornada: true,
       lat: coord?.lat ?? null,
       lng: coord?.lng ?? null,
-      precision_m: precision_m !== undefined ? Number(precision_m) : null,
-      bateria: bateria !== undefined ? Number(bateria) : null,
+      precision_m: precision_m !== undefined && precision_m !== null ? Number(precision_m) : null,
+      bateria: bateria !== undefined && bateria !== null ? Number(bateria) : null,
     });
     await locationStore.flushDirtyToDb([idUser]);
 
@@ -344,8 +371,8 @@ rastreoRouter.post('/gestor/habilitar', async (req, res) => {
   }
 });
 
-// Etiqueta: 4. Ingesta rapida de ping GPS individual (RAM O(1), flush en lote cada 20s)
-rastreoRouter.post('/ubicacion', (req, res) => {
+// Etiqueta: 4. Ingesta de ping GPS individual con persistencia inmediata en Cloud SQL para Cloud Run
+rastreoRouter.post('/ubicacion', async (req, res) => {
   const {
     id_user,
     id_jornada,
@@ -370,25 +397,44 @@ rastreoRouter.post('/ubicacion', (req, res) => {
     return res.status(200).json({ ok: false, en_jornada: false });
   }
 
+  const saltoSospechoso = esSaltoSospechosoServidor(
+    estadoPrevio?.lat ?? null,
+    estadoPrevio?.lng ?? null,
+    estadoPrevio?.ultima_actualizacion,
+    coord.lat,
+    coord.lng
+  );
+
   locationStore.upsertInMemory({
     id_user: idUser,
-    id_jornada: id_jornada !== undefined ? Number(id_jornada) : undefined,
+    id_jornada: id_jornada !== undefined && id_jornada !== null ? Number(id_jornada) : undefined,
     en_jornada: true,
     lat: coord.lat,
     lng: coord.lng,
-    precision_m: precision_m !== undefined ? Number(precision_m) : null,
-    velocidad_ms: velocidad_ms !== undefined ? Number(velocidad_ms) : null,
-    bateria: bateria !== undefined ? Number(bateria) : null,
+    precision_m: precision_m !== undefined && precision_m !== null ? Number(precision_m) : null,
+    velocidad_ms:
+      velocidad_ms !== undefined && velocidad_ms !== null ? Number(velocidad_ms) : null,
+    bateria: bateria !== undefined && bateria !== null ? Number(bateria) : null,
     id_operacion_activa: id_operacion_activa ? String(id_operacion_activa) : null,
-    estado_operativo: estado_operativo ? String(estado_operativo).toUpperCase() : 'DISPONIBLE',
+    estado_operativo: saltoSospechoso
+      ? 'ALERTA_GPS'
+      : estado_operativo
+      ? String(estado_operativo).toUpperCase()
+      : 'DISPONIBLE',
     capturado_at: capturado_at ? String(capturado_at) : undefined,
   });
+
+  try {
+    await locationStore.flushDirtyToDb([idUser]);
+  } catch (error) {
+    console.warn('[Rastreo] Reintentando en siguiente ping:', (error as Error).message);
+  }
 
   res.status(202).json({ ok: true, en_jornada: true });
 });
 
-// Etiqueta: 5. Ingesta por lote al recuperar cobertura 4G
-rastreoRouter.post('/ubicacion/lote', (req, res) => {
+// Etiqueta: 5. Ingesta por lote al recuperar cobertura 4G con persistencia directa
+rastreoRouter.post('/ubicacion/lote', async (req, res) => {
   const { id_user, puntos } = req.body;
   const idUser = String(id_user || '').trim();
   if (!idUser || !Array.isArray(puntos) || puntos.length === 0) {
@@ -401,18 +447,29 @@ rastreoRouter.post('/ubicacion/lote', (req, res) => {
     if (!coord) continue;
     locationStore.upsertInMemory({
       id_user: idUser,
-      id_jornada: p.id_jornada !== undefined ? Number(p.id_jornada) : undefined,
+      id_jornada:
+        p.id_jornada !== undefined && p.id_jornada !== null ? Number(p.id_jornada) : undefined,
       en_jornada: true,
       lat: coord.lat,
       lng: coord.lng,
-      precision_m: p.precision_m !== undefined ? Number(p.precision_m) : null,
-      velocidad_ms: p.velocidad_ms !== undefined ? Number(p.velocidad_ms) : null,
-      bateria: p.bateria !== undefined ? Number(p.bateria) : null,
+      precision_m:
+        p.precision_m !== undefined && p.precision_m !== null ? Number(p.precision_m) : null,
+      velocidad_ms:
+        p.velocidad_ms !== undefined && p.velocidad_ms !== null ? Number(p.velocidad_ms) : null,
+      bateria: p.bateria !== undefined && p.bateria !== null ? Number(p.bateria) : null,
       id_operacion_activa: p.id_operacion_activa ? String(p.id_operacion_activa) : null,
       estado_operativo: p.estado_operativo ? String(p.estado_operativo).toUpperCase() : 'DISPONIBLE',
       capturado_at: p.capturado_at ? String(p.capturado_at) : undefined,
     });
     procesados++;
+  }
+
+  if (procesados > 0) {
+    try {
+      await locationStore.flushDirtyToDb([idUser]);
+    } catch (error) {
+      console.warn('[Rastreo] Error en flush de lote:', (error as Error).message);
+    }
   }
 
   res.status(202).json({ ok: true, procesados });

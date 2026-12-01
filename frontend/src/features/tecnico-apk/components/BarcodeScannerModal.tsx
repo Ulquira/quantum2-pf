@@ -1,9 +1,12 @@
-// Etiqueta: Escaner de codigos de barras y QR con camara trasera para Seriales ONT y Mesh
+// Etiqueta: Escaner de seriales ONT y Mesh con permiso nativo de camara, deteccion en vivo y captura directa
 import React, { useEffect, useRef, useState } from 'react';
-import { X, ScanLine, Check } from 'lucide-react';
+import { X, ScanLine, Check, Camera, Loader2 } from 'lucide-react';
+import { capturarFotoCamara } from '../utils/camaraGaleriaApk';
 
 interface BarcodeDetectorNativo {
-  detect: (source: HTMLVideoElement) => Promise<{ rawValue: string }[]>;
+  detect: (
+    source: HTMLVideoElement | HTMLImageElement | ImageBitmap
+  ) => Promise<{ rawValue: string }[]>;
 }
 
 declare global {
@@ -29,87 +32,177 @@ export const BarcodeScannerModal: React.FC<Props> = ({
 }) => {
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const [manual, setManual] = useState(valorInicial);
-  const [soportaCamara, setSoportaCamara] = useState(true);
+  const [streamActivo, setStreamActivo] = useState(false);
+  const [leyendoFoto, setLeyendoFoto] = useState(false);
+  const [avisoCamara, setAvisoCamara] = useState('');
 
   useEffect(() => {
     setManual(valorInicial);
+    setAvisoCamara('');
+    setStreamActivo(false);
     if (!abierto) return;
 
-    let streamActivo: MediaStream | null = null;
+    let mediaStream: MediaStream | null = null;
     let intervalo: number | null = null;
+    let cancelado = false;
 
-    const iniciarCamara = async () => {
-      if (!navigator.mediaDevices?.getUserMedia || !window.BarcodeDetector) {
-        setSoportaCamara(false);
+    const iniciarCamaraVivo = async () => {
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setAvisoCamara('Use el botón de cámara para capturar el código o ingrese el S/N.');
         return;
       }
 
       try {
-        streamActivo = await navigator.mediaDevices.getUserMedia({
+        mediaStream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: 'environment' } },
           audio: false,
         });
 
-        if (videoRef.current) {
-          videoRef.current.srcObject = streamActivo;
-          await videoRef.current.play();
+        if (cancelado) {
+          mediaStream.getTracks().forEach((t) => t.stop());
+          return;
         }
 
-        const detector = new window.BarcodeDetector({
-          formats: ['code_128', 'code_39', 'qr_code', 'data_matrix', 'ean_13'],
-        });
+        if (videoRef.current) {
+          videoRef.current.srcObject = mediaStream;
+          await videoRef.current.play();
+          setStreamActivo(true);
+        }
 
-        intervalo = window.setInterval(async () => {
-          if (!videoRef.current || videoRef.current.readyState < 2) return;
-          try {
-            const codigos = await detector.detect(videoRef.current);
-            if (codigos.length > 0 && codigos[0].rawValue) {
-              const serial = codigos[0].rawValue.trim().toUpperCase();
-              onScan(serial);
-              onClose();
+        if (window.BarcodeDetector) {
+          const detector = new window.BarcodeDetector({
+            formats: ['code_128', 'code_39', 'qr_code', 'data_matrix', 'ean_13', 'upc_a'],
+          });
+
+          intervalo = window.setInterval(async () => {
+            if (!videoRef.current || videoRef.current.readyState < 2 || cancelado) return;
+            try {
+              const codigos = await detector.detect(videoRef.current);
+              if (codigos.length > 0 && codigos[0].rawValue) {
+                const serial = codigos[0].rawValue.trim().toUpperCase();
+                if (serial) {
+                  setManual(serial);
+                  onScan(serial);
+                  onClose();
+                }
+              }
+            } catch {
+              // Continua con el siguiente cuadro
             }
-          } catch {
-            // Continua escaneando siguiente frame
-          }
-        }, 350);
+          }, 300);
+        } else {
+          setAvisoCamara('Lectura automática no soportada aquí; capture con cámara o digite S/N.');
+        }
       } catch {
-        setSoportaCamara(false);
+        setStreamActivo(false);
+        setAvisoCamara('Cámara en vivo no disponible; use Capturar foto o digite el S/N.');
       }
     };
 
-    iniciarCamara();
+    iniciarCamaraVivo();
 
     return () => {
-      if (intervalo) window.clearInterval(intervalo);
-      if (streamActivo) streamActivo.getTracks().forEach((t) => t.stop());
+      cancelado = true;
+      if (intervalo !== null) window.clearInterval(intervalo);
+      if (mediaStream) mediaStream.getTracks().forEach((t) => t.stop());
     };
   }, [abierto, valorInicial, onScan, onClose]);
 
   if (!abierto) return null;
 
+  const capturarYDetectarCodigo = async () => {
+    setLeyendoFoto(true);
+    setAvisoCamara('');
+    try {
+      const dataUrl = await capturarFotoCamara();
+      if (!dataUrl) return;
+
+      if (window.BarcodeDetector) {
+        const img = new Image();
+        img.src = dataUrl;
+        await new Promise<void>((resolve, reject) => {
+          img.onload = () => resolve();
+          img.onerror = () => reject(new Error('No se pudo cargar imagen'));
+        });
+
+        const detector = new window.BarcodeDetector({
+          formats: ['code_128', 'code_39', 'qr_code', 'data_matrix', 'ean_13', 'upc_a'],
+        });
+        const codigos = await detector.detect(img);
+        if (codigos.length > 0 && codigos[0].rawValue) {
+          const serial = codigos[0].rawValue.trim().toUpperCase();
+          setManual(serial);
+          onScan(serial);
+          onClose();
+          return;
+        }
+      }
+
+      setAvisoCamara('No se detectó código automáticamente; ingrese o confirme el S/N abajo.');
+    } catch (err) {
+      setAvisoCamara((err as Error).message || 'No se pudo abrir la cámara');
+    } finally {
+      setLeyendoFoto(false);
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-black/85 flex flex-col justify-between p-4 text-white">
       <div className="flex items-center justify-between">
         <span className="font-bold text-sm uppercase tracking-wider">{titulo}</span>
-        <button onClick={onClose} className="p-2 rounded-full bg-white/15 cursor-pointer">
+        <button
+          type="button"
+          onClick={onClose}
+          className="p-2 rounded-full bg-white/15 hover:bg-white/25 cursor-pointer"
+        >
           <X className="w-5 h-5" />
         </button>
       </div>
 
-      <div className="my-auto space-y-4">
-        {soportaCamara && (
-          <div className="relative rounded-2xl overflow-hidden border-2 border-pf-yellow aspect-video bg-neutral-900">
-            <video ref={videoRef} playsInline muted className="w-full h-full object-cover" />
-            <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 h-0.5 bg-pf-red shadow-[0_0_12px_#D80319]" />
-            <div className="absolute bottom-2 right-3 inline-flex items-center gap-1 text-[11px] bg-black/60 px-2 py-0.5 rounded">
-              <ScanLine className="w-3.5 h-3.5 text-pf-yellow" /> Apunte al código S/N
-            </div>
+      <div className="my-auto space-y-3.5">
+        <div className="relative rounded-2xl overflow-hidden border-2 border-pf-yellow aspect-video bg-neutral-900 flex items-center justify-center">
+          <video
+            ref={videoRef}
+            playsInline
+            muted
+            className={`w-full h-full object-cover ${streamActivo ? 'block' : 'hidden'}`}
+          />
+
+          {!streamActivo && (
+            <button
+              type="button"
+              disabled={leyendoFoto}
+              onClick={capturarYDetectarCodigo}
+              className="pf-btn-primary px-4 py-2.5 rounded-xl text-xs font-bold inline-flex items-center gap-2 cursor-pointer disabled:opacity-50"
+            >
+              {leyendoFoto ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Camera className="w-4 h-4" />
+              )}
+              <span>{leyendoFoto ? 'Abriendo cámara...' : 'Abrir cámara para S/N'}</span>
+            </button>
+          )}
+
+          {streamActivo && (
+            <>
+              <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 h-0.5 bg-pf-red shadow-[0_0_12px_#D80319]" />
+              <div className="absolute bottom-2 right-3 inline-flex items-center gap-1 text-[11px] bg-black/65 px-2 py-0.5 rounded">
+                <ScanLine className="w-3.5 h-3.5 text-pf-yellow" /> S/N / QR
+              </div>
+            </>
+          )}
+        </div>
+
+        {avisoCamara && (
+          <div className="text-[11px] font-semibold text-pf-yellow bg-white/10 px-3 py-2 rounded-xl">
+            {avisoCamara}
           </div>
         )}
 
         <div className="bg-white rounded-xl p-3.5 text-neutral-900 space-y-2">
           <label className="block text-xs font-bold text-pf-gray uppercase">
-            Código Serial
+            Código Serial (S/N)
           </label>
           <div className="flex items-center gap-2">
             <input
@@ -135,7 +228,7 @@ export const BarcodeScannerModal: React.FC<Props> = ({
         </div>
       </div>
 
-      <div className="h-4" />
+      <div className="h-2" />
     </div>
   );
 };

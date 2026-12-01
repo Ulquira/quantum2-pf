@@ -2,8 +2,8 @@ import { Router } from 'express';
 import type { ResultSetHeader } from 'mysql2';
 import { dbPool } from '../../config/db';
 import {
-  buildPublicEvidenceUrl,
   deleteEvidenceImage,
+  resolvePublicEvidenceUrl,
   streamEvidenceImage,
   uploadEvidenceImage,
 } from '../../services/storageService';
@@ -72,18 +72,20 @@ apkRouter.get('/ordenes/:id/evidencias', async (req, res) => {
        ORDER BY fecha_subida ASC, id_evidencia ASC`,
       [req.params.id]
     );
-    const evidencias = (
-      rows as {
-        id_evidencia: number;
-        seccion: string;
-        tipo_foto: string;
-        url_archivo: string;
-        fecha_subida: string;
-      }[]
-    ).map((row) => ({
-      ...row,
-      url_archivo: buildPublicEvidenceUrl(req, row.id_evidencia, row.url_archivo),
-    }));
+    const lista = rows as {
+      id_evidencia: number;
+      seccion: string;
+      tipo_foto: string;
+      url_archivo: string;
+      fecha_subida: string;
+    }[];
+
+    const evidencias = await Promise.all(
+      lista.map(async (row) => ({
+        ...row,
+        url_archivo: await resolvePublicEvidenceUrl(req, row.id_evidencia, row.url_archivo),
+      }))
+    );
     res.json(evidencias);
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
@@ -124,11 +126,13 @@ apkRouter.post('/ordenes/:id/evidencia', async (req, res) => {
       [idOperacion, seccion, tipo_foto, uploaded.storageRef, id_tecnico || null]
     );
 
+    const urlFirmada = await resolvePublicEvidenceUrl(req, result.insertId, uploaded.storageRef);
+
     res.json({
       ok: true,
       id_evidencia: result.insertId,
       storage: uploaded.driver,
-      url_archivo: buildPublicEvidenceUrl(req, result.insertId, uploaded.storageRef),
+      url_archivo: urlFirmada,
     });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
@@ -358,5 +362,40 @@ apkRouter.patch('/ordenes/:id/gestionar', async (req, res) => {
     res.status(500).json({ error: (error as Error).message });
   } finally {
     conn.release();
+  }
+});
+
+// Etiqueta: Registro de token FCM del dispositivo del tecnico para notificaciones push
+apkRouter.post('/push/registrar-token', async (req, res) => {
+  const idUser = String(req.usuarioAuth?.sub || req.body?.id_user || '').trim();
+  const fcmToken = String(req.body?.fcm_token || '').trim();
+  const plataforma = String(req.body?.plataforma || 'android').trim().slice(0, 24);
+
+  if (!idUser || !fcmToken) {
+    return res.status(400).json({ error: 'id_user y fcm_token son obligatorios' });
+  }
+
+  try {
+    await dbPool.query(
+      `CREATE TABLE IF NOT EXISTS dev_USER_PUSH_TOKENS (
+         id INT AUTO_INCREMENT PRIMARY KEY,
+         id_user VARCHAR(64) NOT NULL,
+         fcm_token VARCHAR(512) NOT NULL,
+         plataforma VARCHAR(24) NOT NULL DEFAULT 'android',
+         actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+         UNIQUE KEY uq_user_token (id_user, fcm_token(255)),
+         KEY idx_user (id_user)
+       )`
+    );
+
+    await dbPool.query(
+      `INSERT INTO dev_USER_PUSH_TOKENS (id_user, fcm_token, plataforma)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE plataforma = VALUES(plataforma), actualizado_at = CURRENT_TIMESTAMP`,
+      [idUser, fcmToken, plataforma]
+    );
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
   }
 });

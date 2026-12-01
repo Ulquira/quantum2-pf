@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "890927779001",
+    "project_id": "dynamic-radar-470920-g9",
+    "storage_bucket": "dynamic-radar-470920-g9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:890927779001:android:bb9587ea987aa252225f68",
+        "android_client_info": {
+          "package_name": "com.perufibra.tecnico"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyAJFPMYpE564BHivUc7NsmmR9VFhiCuHJU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

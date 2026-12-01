@@ -1,9 +1,9 @@
-// Etiqueta: Modal movil de Finalizacion o Incidencia (Cancelado/Reprograma/Ausente) con evidencia obligatoria segun Configuracion
+// Etiqueta: Modal movil de Finalizacion o Incidencia con soporte de Camara y Galeria
 import React, { useState } from 'react';
-import { X, CheckCircle2, Camera, Loader2 } from 'lucide-react';
+import { X, CheckCircle2, Camera, ImagePlus, Loader2 } from 'lucide-react';
 import type { CatalogoEstado } from '../../configuracion/types/configuracion.types';
 import type { SeccionApkId } from '../types/apk.types';
-import { comprimirImagenCamara } from '../utils/fasesApk';
+import { capturarFotoCamara, seleccionarFotosGaleria } from '../utils/camaraGaleriaApk';
 
 const ESTADOS_INTERMEDIOS = ['PENDIENTE', 'PROGRAMADO', 'EN CAMINO', 'EN PROCESO'];
 
@@ -69,18 +69,29 @@ export const CerrarOrdenApkModal: React.FC<Props> = ({
     setSubEstado(primero?.subestado || '');
   };
 
-  const capturarEvidencia = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  const agregarDesdeCamara = async () => {
     setComprimiendo(true);
     try {
-      const dataUrl = await comprimirImagenCamara(file);
-      setFotosIncidencia((prev) => [...prev, dataUrl]);
+      const dataUrl = await capturarFotoCamara();
+      if (dataUrl) setFotosIncidencia((prev) => [...prev, dataUrl]);
     } catch (err) {
       alert((err as Error).message);
     } finally {
       setComprimiendo(false);
-      e.target.value = '';
+    }
+  };
+
+  const agregarDesdeGaleria = async () => {
+    setComprimiendo(true);
+    try {
+      const seleccionadas = await seleccionarFotosGaleria(true);
+      if (seleccionadas.length > 0) {
+        setFotosIncidencia((prev) => [...prev, ...seleccionadas]);
+      }
+    } catch (err) {
+      alert((err as Error).message);
+    } finally {
+      setComprimiendo(false);
     }
   };
 
@@ -97,7 +108,6 @@ export const CerrarOrdenApkModal: React.FC<Props> = ({
 
     setEnviando(true);
     try {
-      // Subir fotos de sustento de incidencia (Cancelado, Ausente, Reprograma, SFT)
       for (let i = 0; i < fotosIncidencia.length; i++) {
         await onSubirEvidenciaIncidencia(
           'INCIDENCIA',
@@ -193,27 +203,35 @@ export const CerrarOrdenApkModal: React.FC<Props> = ({
                   </div>
                 ))}
 
-                <label className="w-20 h-20 rounded-xl border-2 border-dashed border-pf-red/40 bg-pf-red/5 text-pf-red flex flex-col items-center justify-center gap-1 text-[10px] font-bold shrink-0 cursor-pointer">
+                <button
+                  type="button"
+                  disabled={comprimiendo}
+                  onClick={agregarDesdeCamara}
+                  className="w-20 h-20 rounded-xl border-2 border-dashed border-pf-red/40 bg-pf-red/5 text-pf-red flex flex-col items-center justify-center gap-1 text-[10px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                >
                   {comprimiendo ? (
                     <Loader2 className="w-5 h-5 animate-spin" />
                   ) : (
                     <>
                       <Camera className="w-5 h-5" />
-                      <span>Foto</span>
+                      <span>Cámara</span>
                     </>
                   )}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    onChange={capturarEvidencia}
-                    className="hidden"
-                  />
-                </label>
+                </button>
+
+                <button
+                  type="button"
+                  disabled={comprimiendo}
+                  onClick={agregarDesdeGaleria}
+                  className="w-20 h-20 rounded-xl border-2 border-dashed border-neutral-300 bg-neutral-50 text-neutral-700 hover:border-pf-red/40 hover:text-pf-red flex flex-col items-center justify-center gap-1 text-[10px] font-bold shrink-0 cursor-pointer disabled:opacity-50"
+                >
+                  <ImagePlus className="w-5 h-5" />
+                  <span>Galería</span>
+                </button>
               </div>
             </div>
           )}
-          
+
           <div>
             <label className="block text-xs font-bold text-neutral-700 mb-1">
               Observación {exigeNota ? '*' : ''}

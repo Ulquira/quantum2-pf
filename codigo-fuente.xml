@@ -146,9 +146,11 @@ The content is organized as follows:
         BarraJornadaApk.tsx
         CarruselFotosFase.tsx
         CerrarOrdenApkModal.tsx
+        EstadisticasDiaApkView.tsx
         FaseWizardViewApk.tsx
         MapaOrdenCtosApk.tsx
         OrdenEjecucionApk.tsx
+        ResumenDiaTecnicoCar.tsx
         StepperEstadoApk.tsx
         TecnicoApkView.tsx
         TecnicoMenuDrawer.tsx
@@ -193,9 +195,15 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const dbSocket = process.env.DB_SOCKET?.trim();
+
 export const dbPool = mysql.createPool({
-  host: process.env.DB_HOST || '34.186.62.43',
-  port: Number(process.env.DB_PORT || 3306),
+  ...(dbSocket
+    ? { socketPath: dbSocket }
+    : {
+        host: process.env.DB_HOST || '34.186.62.43',
+        port: Number(process.env.DB_PORT || 3306),
+      }),
   user: process.env.DB_USER || 'root',
   password: process.env.DB_PASS || '',
   database: process.env.DB_NAME || 'BBDD_dev',
@@ -1476,6 +1484,35 @@ const EXT_TO_MIME: Record<string, string> = {
 const sanitizeSegment = (value: string): string =>
   value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'general';
 
+const obtenerTimestampLima = (fecha: Date = new Date()): {
+  fechaStamp: string;
+  horaStamp: string;
+  legibleLima: string;
+  isoConOffset: string;
+} => {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(fecha);
+
+  const mapa = Object.fromEntries(
+    partes.filter((p) => p.type !== 'literal').map((p) => [p.type, p.value])
+  );
+
+  const fechaStamp = `${mapa.year}-${mapa.month}-${mapa.day}`;
+  const horaStamp = `${mapa.hour}-${mapa.minute}-${mapa.second}`;
+  const legibleLima = `${fechaStamp} ${mapa.hour}:${mapa.minute}:${mapa.second} PET`;
+  const isoConOffset = `${fechaStamp}T${mapa.hour}:${mapa.minute}:${mapa.second}-05:00`;
+
+  return { fechaStamp, horaStamp, legibleLima, isoConOffset };
+};
+
 export const parseImageDataUrl = (dataUrl: string): ParsedDataUrl => {
   const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl.trim());
   if (!match) {
@@ -1515,8 +1552,9 @@ export const uploadEvidenceImage = async (
   const { buffer, contentType, extension } = parseImageDataUrl(dataUrl);
   const safeOp = sanitizeSegment(idOperacion);
   const safeSec = sanitizeSegment(seccion);
-  const uniqueName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
-  const objectPath = `evidencias/${safeOp}/${safeSec}/${uniqueName}`;
+  const { fechaStamp, horaStamp, legibleLima, isoConOffset } = obtenerTimestampLima();
+  const uniqueName = `${fechaStamp}_${horaStamp}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
+  const objectPath = `img_quantum/evidencias/${safeOp}/${safeSec}/${uniqueName}`;
 
   if (preferredDriver === 'gcs' && storageClient && gcsBucketName) {
     try {
@@ -1526,6 +1564,12 @@ export const uploadEvidenceImage = async (
         contentType,
         metadata: {
           cacheControl: 'public, max-age=31536000',
+          customTime: isoConOffset,
+          metadata: {
+            fecha_hora_lima: legibleLima,
+            operacion: safeOp,
+            seccion: safeSec,
+          },
         },
       });
       return {
@@ -6948,6 +6992,222 @@ export const CerrarOrdenApkModal: React.FC<Props> = ({
 };
 </file>
 
+<file path="frontend/src/features/tecnico-apk/components/EstadisticasDiaApkView.tsx">
+// Etiqueta: Pantalla principal de resumen y estadisticas del tecnico con filtro superior y sin listado de ordenes
+import React from 'react';
+import {
+  ArrowRight,
+  Building2,
+  Calendar,
+  CheckCircle2,
+  ClipboardList,
+  Clock,
+  MapPin,
+  TrendingUp,
+  Users,
+} from 'lucide-react';
+import type { SesionUsuario } from '../../auth/types/auth.types';
+
+export type FiltroPeriodoStats = 'HOY' | 'TODOS';
+
+interface Props {
+  usuario: SesionUsuario;
+  periodo: FiltroPeriodoStats;
+  onPeriodoChange: (p: FiltroPeriodoStats) => void;
+  fechaFiltro: string;
+  onFechaFiltroChange: (fecha: string) => void;
+  totalAsignadas: number;
+  totalCerradas: number;
+  totalFinalizadas: number;
+  onIrAOrdenes: () => void;
+}
+
+export const EstadisticasDiaApkView: React.FC<Props> = ({
+  usuario,
+  periodo,
+  onPeriodoChange,
+  fechaFiltro,
+  onFechaFiltroChange,
+  totalAsignadas,
+  totalCerradas,
+  totalFinalizadas,
+  onIrAOrdenes,
+}) => {
+  const nombreCompleto =
+    `${usuario.nombres || ''} ${usuario.apellidos || ''}`.trim() || usuario.dni;
+  const totalDia = totalAsignadas + totalCerradas;
+  const otrasCerradas = Math.max(0, totalCerradas - totalFinalizadas);
+  const efectividad = totalDia > 0 ? Math.round((totalFinalizadas / totalDia) * 100) : 0;
+  const avanceCierre = totalDia > 0 ? Math.round((totalCerradas / totalDia) * 100) : 0;
+
+  return (
+    <div className="space-y-4 pb-6">
+      {/* Filtro superior: Hoy / Todos + Fecha puntual */}
+      <section className="bg-white rounded-2xl p-3 border border-neutral-200 shadow-xs space-y-2.5">
+        <div className="grid grid-cols-2 gap-1.5 bg-neutral-100 p-1 rounded-xl text-xs font-bold">
+          <button
+            type="button"
+            onClick={() => {
+              onPeriodoChange('HOY');
+              onFechaFiltroChange('');
+            }}
+            className={`py-1.5 rounded-lg transition cursor-pointer ${
+              periodo === 'HOY' && !fechaFiltro
+                ? 'bg-white text-pf-red shadow-2xs'
+                : 'text-neutral-600 hover:text-neutral-900'
+            }`}
+          >
+            Hoy
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onPeriodoChange('TODOS');
+              onFechaFiltroChange('');
+            }}
+            className={`py-1.5 rounded-lg transition cursor-pointer ${
+              periodo === 'TODOS' && !fechaFiltro
+                ? 'bg-white text-pf-red shadow-2xs'
+                : 'text-neutral-600 hover:text-neutral-900'
+            }`}
+          >
+            Todos
+          </button>
+        </div>
+
+        <div className="flex items-center gap-2 border border-neutral-200 rounded-xl px-3 py-1.5 bg-neutral-50/70">
+          <Calendar className="w-3.5 h-3.5 text-pf-red shrink-0" />
+          <span className="text-[11px] font-bold text-neutral-500 shrink-0">Fecha:</span>
+          <input
+            type="date"
+            value={fechaFiltro}
+            onChange={(e) => onFechaFiltroChange(e.target.value)}
+            className="w-full text-xs font-mono bg-transparent text-neutral-800 focus:outline-none"
+          />
+          {fechaFiltro && (
+            <button
+              type="button"
+              onClick={() => onFechaFiltroChange('')}
+              className="text-[11px] font-bold text-pf-red shrink-0 cursor-pointer"
+            >
+              Limpiar
+            </button>
+          )}
+        </div>
+      </section>
+
+      {/* Encabezado oscuro con perfil y efectividad */}
+      <section className="rounded-2xl bg-[#0F1117] text-white p-5 shadow-md border border-white/10 space-y-4">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-pf-yellow">
+              {fechaFiltro ? `Fecha ${fechaFiltro}` : periodo === 'HOY' ? 'Panel del Día' : 'Historial General'}
+            </span>
+            <h2 className="text-lg font-extrabold leading-tight truncate">{nombreCompleto}</h2>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-300">
+              {usuario.cuadrilla && (
+                <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-md">
+                  <Users className="w-3 h-3 text-pf-yellow" />
+                  {usuario.cuadrilla}
+                </span>
+              )}
+              {usuario.contrata && (
+                <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-md">
+                  <Building2 className="w-3 h-3 text-pf-red" />
+                  {usuario.contrata}
+                </span>
+              )}
+            </div>
+          </div>
+
+          <div className="text-right shrink-0 bg-white/10 rounded-2xl px-3 py-2 border border-white/10">
+            <div className="text-[10px] uppercase tracking-wider text-neutral-400">
+              Efectividad
+            </div>
+            <div className="text-xl font-mono font-extrabold text-emerald-400 tabular-nums flex items-center justify-end gap-1">
+              <TrendingUp className="w-4 h-4" />
+              {efectividad}%
+            </div>
+          </div>
+        </div>
+
+        <div className="space-y-1.5 pt-1">
+          <div className="flex items-center justify-between text-[11px] font-mono text-neutral-300">
+            <span>Cierre de órdenes</span>
+            <span className="tabular-nums">
+              {totalCerradas} / {totalDia} ({avanceCierre}%)
+            </span>
+          </div>
+          <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+            <div
+              className="h-full rounded-full bg-pf-yellow transition-all duration-300"
+              style={{ width: `${avanceCierre}%` }}
+            />
+          </div>
+        </div>
+      </section>
+
+      {/* Tarjetas de métricas */}
+      <section className="grid grid-cols-2 gap-3">
+        <div className="bg-white rounded-2xl p-4 border border-neutral-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Activas</span>
+            <Clock className="w-4 h-4 text-pf-yellow" />
+          </div>
+          <div className="text-2xl font-mono font-extrabold text-neutral-900 tabular-nums mt-1.5">
+            {totalAsignadas}
+          </div>
+          <div className="text-[11px] text-neutral-400 mt-0.5">Pendientes o en ruta</div>
+        </div>
+
+        <div className="bg-white rounded-2xl p-4 border border-neutral-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Instaladas</span>
+            <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+          </div>
+          <div className="text-2xl font-mono font-extrabold text-emerald-700 tabular-nums mt-1.5">
+            {totalFinalizadas}
+          </div>
+          <div className="text-[11px] text-neutral-400 mt-0.5">Finalizadas conformes</div>
+        </div>
+
+        <div className="bg-white rounded-2xl p-4 border border-neutral-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Incidencias</span>
+            <ClipboardList className="w-4 h-4 text-pf-red" />
+          </div>
+          <div className="text-2xl font-mono font-extrabold text-neutral-900 tabular-nums mt-1.5">
+            {otrasCerradas}
+          </div>
+          <div className="text-[11px] text-neutral-400 mt-0.5">Reprogramadas / cerradas</div>
+        </div>
+
+        <div className="bg-white rounded-2xl p-4 border border-neutral-200 shadow-xs">
+          <div className="flex items-center justify-between text-xs font-semibold text-neutral-500">
+            <span>Total</span>
+            <MapPin className="w-4 h-4 text-pf-red" />
+          </div>
+          <div className="text-2xl font-mono font-extrabold text-neutral-900 tabular-nums mt-1.5">
+            {totalDia}
+          </div>
+          <div className="text-[11px] text-neutral-400 mt-0.5">Carga registrada</div>
+        </div>
+      </section>
+
+      {/* Botón principal para pasar a Mis Órdenes */}
+      <button
+        type="button"
+        onClick={onIrAOrdenes}
+        className="w-full pf-btn-primary py-3.5 px-4 rounded-2xl text-sm font-bold flex items-center justify-center gap-2 shadow-sm cursor-pointer"
+      >
+        <span>Ir a Mis Órdenes</span>
+        <ArrowRight className="w-4 h-4" />
+      </button>
+    </div>
+  );
+};
+</file>
+
 <file path="frontend/src/features/tecnico-apk/components/MapaOrdenCtosApk.tsx">
 // Etiqueta: Mapa interactivo unificado (Cliente + Pines de CTOs asignadas) con soporte Google Maps
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -7695,6 +7955,100 @@ export const OrdenEjecucionApk: React.FC<Props> = ({
 };
 </file>
 
+<file path="frontend/src/features/tecnico-apk/components/ResumenDiaTecnicoCar.tsx">
+// Etiqueta: Tarjeta resumen del dia y rendimiento del tecnico en la vista inicial de la APK
+import React from 'react';
+import { CheckCircle2, ClipboardList, Clock, TrendingUp } from 'lucide-react';
+
+interface Props {
+  nombreTecnico: string;
+  cuadrilla?: string | null;
+  totalAsignadas: number;
+  totalCerradas: number;
+  totalFinalizadas?: number;
+}
+
+export const ResumenDiaTecnicoCard: React.FC<Props> = ({
+  nombreTecnico,
+  cuadrilla,
+  totalAsignadas,
+  totalCerradas,
+  totalFinalizadas = totalCerradas,
+}) => {
+  const totalDia = totalAsignadas + totalCerradas;
+  const efectividad =
+    totalDia > 0 ? Math.round((totalFinalizadas / totalDia) * 100) : 0;
+
+  return (
+    <section className="rounded-2xl bg-[#0F1117] text-white p-4 shadow-sm border border-white/10 space-y-3.5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <div className="text-[10px] font-bold uppercase tracking-wider text-pf-yellow">
+            Resumen de hoy
+          </div>
+          <div className="text-sm font-bold truncate">
+            {nombreTecnico}
+            {cuadrilla ? ` · ${cuadrilla}` : ''}
+          </div>
+        </div>
+
+        <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-white/10 text-[11px] font-mono font-bold text-emerald-400 shrink-0">
+          <TrendingUp className="w-3.5 h-3.5" />
+          {efectividad}%
+        </span>
+      </div>
+
+      <div className="grid grid-cols-3 gap-2 text-center">
+        <div className="rounded-xl bg-white/[0.06] px-2.5 py-2 border border-white/5">
+          <div className="inline-flex items-center justify-center gap-1 text-[10px] text-neutral-400">
+            <Clock className="w-3 h-3 text-pf-yellow" />
+            <span>Activas</span>
+          </div>
+          <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
+            {totalAsignadas}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white/[0.06] px-2.5 py-2 border border-white/5">
+          <div className="inline-flex items-center justify-center gap-1 text-[10px] text-neutral-400">
+            <CheckCircle2 className="w-3 h-3 text-emerald-400" />
+            <span>Cerradas</span>
+          </div>
+          <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
+            {totalCerradas}
+          </div>
+        </div>
+
+        <div className="rounded-xl bg-white/[0.06] px-2.5 py-2 border border-white/5">
+          <div className="inline-flex items-center justify-center gap-1 text-[10px] text-neutral-400">
+            <ClipboardList className="w-3 h-3 text-pf-red" />
+            <span>Total día</span>
+          </div>
+          <div className="text-lg font-mono font-bold tabular-nums mt-0.5">
+            {totalDia}
+          </div>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <div className="flex items-center justify-between text-[10px] font-mono text-neutral-400">
+          <span>Avance del día</span>
+          <span>
+            {totalCerradas} / {totalDia}
+          </span>
+        </div>
+        <div className="h-1.5 w-full rounded-full bg-white/10 overflow-hidden">
+          <div
+            className="h-full rounded-full bg-pf-yellow transition-all duration-300"
+            style={{ width: `${efectividad}%` }}
+          />
+        </div>
+      </div>
+    </section>
+  );
+};
+</file>
+
 <file path="frontend/src/features/tecnico-apk/components/StepperEstadoApk.tsx">
 // Etiqueta: Barra segmentada progresiva de estados del tecnico (PROGRAMADO -> EN CAMINO -> EN PROCESO)
 import React from 'react';
@@ -7778,205 +8132,6 @@ export const StepperEstadoApk: React.FC<Props> = ({
           {cambiando ? 'Actualizando...' : 'Llegué al Predio (Marcar EN PROCESO)'}
         </button>
       )}
-    </div>
-  );
-};
-</file>
-
-<file path="frontend/src/features/tecnico-apk/components/TecnicoMenuDrawer.tsx">
-// Etiqueta: Menu lateral retraible de la APK con perfil del tecnico, estado de red y menu extensible
-import React from 'react';
-import {
-  X,
-  ClipboardList,
-  LogOut,
-  MapPin,
-  Building2,
-  Users,
-  IdCard,
-  RefreshCw,
-} from 'lucide-react';
-import { PeruFibraLogo } from '../../../components/brand/PeruFibraLogo';
-import type { SesionUsuario } from '../../auth/types/auth.types';
-
-export type SeccionMenuApk = 'ORDENES';
-
-interface Props {
-  abierto: boolean;
-  usuario: SesionUsuario;
-  seccionActiva: SeccionMenuApk;
-  enLinea: boolean;
-  pendientesOffline: number;
-  sincronizando: boolean;
-  onClose: () => void;
-  onSelectSeccion: (seccion: SeccionMenuApk) => void;
-  onSincronizar: () => void;
-  onLogout: () => void;
-}
-
-const ITEMS_MENU_APK: {
-  id: SeccionMenuApk;
-  label: string;
-  icon: React.FC<{ className?: string }>;
-}[] = [
-  { id: 'ORDENES', label: 'Mis Órdenes', icon: ClipboardList },
-];
-
-export const TecnicoMenuDrawer: React.FC<Props> = ({
-  abierto,
-  usuario,
-  seccionActiva,
-  enLinea,
-  pendientesOffline,
-  sincronizando,
-  onClose,
-  onSelectSeccion,
-  onSincronizar,
-  onLogout,
-}) => {
-  const iniciales =
-    `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'TC';
-  const nombreCompleto = `${usuario.nombres || ''} ${usuario.apellidos || ''}`.trim();
-
-  return (
-    <div
-      className={`fixed inset-0 z-50 transition-opacity duration-200 ${
-        abierto ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
-      }`}
-    >
-      {/* Fondo oscurecido para cerrar al tocar fuera */}
-      <div
-        onClick={onClose}
-        className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
-      />
-
-      {/* Panel lateral deslizable */}
-      <aside
-        className={`relative w-[280px] max-w-[82vw] h-full bg-white shadow-2xl flex flex-col justify-between transition-transform duration-200 ease-out ${
-          abierto ? 'translate-x-0' : '-translate-x-full'
-        }`}
-      >
-        <div>
-          {/* Etiqueta: Cabecera corporativa alineada a 48px con la barra principal */}
-          <div className="h-12 px-3 bg-pf-red text-white flex items-center justify-between">
-            <PeruFibraLogo variant="on-red" size="sm" />
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Cerrar menú"
-              className="w-8 h-8 -mr-1 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Tarjeta de Perfil del Tecnico */}
-          <div className="p-4 border-b border-neutral-100 bg-neutral-50/70 space-y-3">
-            <div className="flex items-center gap-3">
-              <div className="w-11 h-11 rounded-xl bg-pf-red text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs">
-                {iniciales}
-              </div>
-              <div className="min-w-0">
-                <div className="text-sm font-bold text-neutral-900 truncate">
-                  {nombreCompleto || usuario.nombres}
-                </div>
-                <div className="text-[11px] font-semibold text-pf-gray flex items-center gap-1">
-                  <IdCard className="w-3 h-3 shrink-0" />
-                  <span>DNI {usuario.dni}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 gap-1.5 text-[11px] text-neutral-700">
-              {usuario.contrata && (
-                <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
-                  <Building2 className="w-3.5 h-3.5 text-pf-red shrink-0" />
-                  <span className="font-semibold truncate">{usuario.contrata}</span>
-                </div>
-              )}
-              {usuario.cuadrilla && (
-                <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
-                  <Users className="w-3.5 h-3.5 text-pf-red shrink-0" />
-                  <span className="font-semibold truncate">{usuario.cuadrilla}</span>
-                </div>
-              )}
-              {usuario.zona_distrito && (
-                <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
-                  <MapPin className="w-3.5 h-3.5 text-pf-red shrink-0" />
-                  <span className="font-semibold truncate">{usuario.zona_distrito}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Navegacion extensible */}
-          <nav className="p-3 space-y-1">
-            {ITEMS_MENU_APK.map((item) => {
-              const Icon = item.icon;
-              const activo = seccionActiva === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => {
-                    onSelectSeccion(item.id);
-                    onClose();
-                  }}
-                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
-                    activo
-                      ? 'bg-pf-red/10 text-pf-red'
-                      : 'text-neutral-700 hover:bg-neutral-100'
-                  }`}
-                >
-                  <Icon className="w-4 h-4 shrink-0" />
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
-        </div>
-
-        {/* Estado de red y cierre de sesion */}
-        <div className="p-3 border-t border-neutral-200 space-y-2">
-          <button
-            type="button"
-            onClick={onSincronizar}
-            disabled={sincronizando}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200/80 text-xs transition cursor-pointer"
-          >
-            <div className="flex items-center gap-2">
-              <span
-                className={`w-2.5 h-2.5 rounded-full ${
-                  !enLinea
-                    ? 'bg-pf-red'
-                    : pendientesOffline > 0
-                    ? 'bg-pf-yellow'
-                    : 'bg-emerald-500'
-                }`}
-              />
-              <span className="font-semibold text-neutral-800">
-                {!enLinea
-                  ? 'Sin conexión'
-                  : pendientesOffline > 0
-                  ? `${pendientesOffline} pendiente(s)`
-                  : 'En línea'}
-              </span>
-            </div>
-            <RefreshCw
-              className={`w-3.5 h-3.5 text-pf-gray ${sincronizando ? 'animate-spin text-pf-red' : ''}`}
-            />
-          </button>
-
-          <button
-            type="button"
-            onClick={onLogout}
-            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold text-pf-red hover:bg-pf-red/8 transition cursor-pointer"
-          >
-            <LogOut className="w-4 h-4" />
-            <span>Cerrar sesión</span>
-          </button>
-        </div>
-      </aside>
     </div>
   );
 };
@@ -12568,6 +12723,207 @@ export const OperacionFichaLectura: React.FC<Props> = ({ orden, seccion = 'AMBAS
 };
 </file>
 
+<file path="frontend/src/features/tecnico-apk/components/TecnicoMenuDrawer.tsx">
+// Etiqueta: Menu lateral retraible de la APK con perfil del tecnico, estado de red y menu extensible
+import React from 'react';
+import {
+  X,
+  ClipboardList,
+  LogOut,
+
+  MapPin,
+  Building2,
+  Users,
+  IdCard,
+  RefreshCw,
+} from 'lucide-react';
+import { PeruFibraLogo } from '../../../components/brand/PeruFibraLogo';
+import type { SesionUsuario } from '../../auth/types/auth.types';
+
+export type SeccionMenuApk = 'RESUMEN' | 'ORDENES';
+
+interface Props {
+  abierto: boolean;
+  usuario: SesionUsuario;
+  seccionActiva: SeccionMenuApk;
+  enLinea: boolean;
+  pendientesOffline: number;
+  sincronizando: boolean;
+  onClose: () => void;
+  onSelectSeccion: (seccion: SeccionMenuApk) => void;
+  onSincronizar: () => void;
+  onLogout: () => void;
+}
+
+const ITEMS_MENU_APK: {
+  id: SeccionMenuApk;
+  label: string;
+  icon: React.FC<{ className?: string }>;
+}[] = [
+  { id: 'RESUMEN', label: 'Resumen del Día', icon: ClipboardList },
+  { id: 'ORDENES', label: 'Mis Órdenes', icon: ClipboardList },
+];
+
+export const TecnicoMenuDrawer: React.FC<Props> = ({
+  abierto,
+  usuario,
+  seccionActiva,
+  enLinea,
+  pendientesOffline,
+  sincronizando,
+  onClose,
+  onSelectSeccion,
+  onSincronizar,
+  onLogout,
+}) => {
+  const iniciales =
+    `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'TC';
+  const nombreCompleto = `${usuario.nombres || ''} ${usuario.apellidos || ''}`.trim();
+
+  return (
+    <div
+      className={`fixed inset-0 z-50 transition-opacity duration-200 ${
+        abierto ? 'opacity-100 pointer-events-auto' : 'opacity-0 pointer-events-none'
+      }`}
+    >
+      {/* Fondo oscurecido para cerrar al tocar fuera */}
+      <div
+        onClick={onClose}
+        className="absolute inset-0 bg-black/45 backdrop-blur-[1px]"
+      />
+
+      {/* Panel lateral deslizable */}
+      <aside
+        className={`relative w-[280px] max-w-[82vw] h-full bg-white shadow-2xl flex flex-col justify-between transition-transform duration-200 ease-out ${
+          abierto ? 'translate-x-0' : '-translate-x-full'
+        }`}
+      >
+        <div>
+          {/* Etiqueta: Cabecera corporativa alineada a 48px con la barra principal */}
+          <div className="h-12 px-3 bg-pf-red text-white flex items-center justify-between">
+            <PeruFibraLogo variant="on-red" size="sm" />
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Cerrar menú"
+              className="w-8 h-8 -mr-1 rounded-lg hover:bg-white/15 flex items-center justify-center cursor-pointer"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Tarjeta de Perfil del Tecnico */}
+          <div className="p-4 border-b border-neutral-100 bg-neutral-50/70 space-y-3">
+            <div className="flex items-center gap-3">
+              <div className="w-11 h-11 rounded-xl bg-pf-red text-white font-bold text-sm flex items-center justify-center shrink-0 shadow-xs">
+                {iniciales}
+              </div>
+              <div className="min-w-0">
+                <div className="text-sm font-bold text-neutral-900 truncate">
+                  {nombreCompleto || usuario.nombres}
+                </div>
+                <div className="text-[11px] font-semibold text-pf-gray flex items-center gap-1">
+                  <IdCard className="w-3 h-3 shrink-0" />
+                  <span>DNI {usuario.dni}</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-1.5 text-[11px] text-neutral-700">
+              {usuario.contrata && (
+                <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
+                  <Building2 className="w-3.5 h-3.5 text-pf-red shrink-0" />
+                  <span className="font-semibold truncate">{usuario.contrata}</span>
+                </div>
+              )}
+              {usuario.cuadrilla && (
+                <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
+                  <Users className="w-3.5 h-3.5 text-pf-red shrink-0" />
+                  <span className="font-semibold truncate">{usuario.cuadrilla}</span>
+                </div>
+              )}
+              {usuario.zona_distrito && (
+                <div className="flex items-center gap-2 bg-white px-2.5 py-1.5 rounded-lg border border-neutral-200/80">
+                  <MapPin className="w-3.5 h-3.5 text-pf-red shrink-0" />
+                  <span className="font-semibold truncate">{usuario.zona_distrito}</span>
+                </div>
+              )}
+            </div>
+          </div>
+
+          {/* Navegacion extensible */}
+          <nav className="p-3 space-y-1">
+            {ITEMS_MENU_APK.map((item) => {
+              const Icon = item.icon;
+              const activo = seccionActiva === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    onSelectSeccion(item.id);
+                    onClose();
+                  }}
+                  className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-xs font-bold transition cursor-pointer ${
+                    activo
+                      ? 'bg-pf-red/10 text-pf-red'
+                      : 'text-neutral-700 hover:bg-neutral-100'
+                  }`}
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Estado de red y cierre de sesion */}
+        <div className="p-3 border-t border-neutral-200 space-y-2">
+          <button
+            type="button"
+            onClick={onSincronizar}
+            disabled={sincronizando}
+            className="w-full flex items-center justify-between px-3 py-2 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200/80 text-xs transition cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <span
+                className={`w-2.5 h-2.5 rounded-full ${
+                  !enLinea
+                    ? 'bg-pf-red'
+                    : pendientesOffline > 0
+                    ? 'bg-pf-yellow'
+                    : 'bg-emerald-500'
+                }`}
+              />
+              <span className="font-semibold text-neutral-800">
+                {!enLinea
+                  ? 'Sin conexión'
+                  : pendientesOffline > 0
+                  ? `${pendientesOffline} pendiente(s)`
+                  : 'En línea'}
+              </span>
+            </div>
+            <RefreshCw
+              className={`w-3.5 h-3.5 text-pf-gray ${sincronizando ? 'animate-spin text-pf-red' : ''}`}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl text-xs font-bold text-pf-red hover:bg-pf-red/8 transition cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Cerrar sesión</span>
+          </button>
+        </div>
+      </aside>
+    </div>
+  );
+};
+</file>
+
 <file path="frontend/src/features/tecnico-apk/hooks/useMonitoreoJornada.ts">
 // Etiqueta: Hook automatico de jornada (auto-inicio, corte 20:00 sin ordenes activas y control de gestor)
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -13365,17 +13721,21 @@ export const UsuariosView: React.FC = () => {
 // Etiqueta: Cliente HTTP Axios con resolucion local/remota e inyeccion automatica de actor para auditoria
 import axios from 'axios';
 
-const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim();
+const REMOTE_API_ORIGIN = 'https://quantum-api-890927779001.us-east4.run.app';
+const envUrl = (import.meta.env.VITE_API_URL as string | undefined)?.trim().replace(/\/+$/, '');
 const isLocalBrowser =
   typeof window !== 'undefined' &&
   (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1');
 
-export const API_BASE_URL = isLocalBrowser
-  ? 'http://localhost:4000/api'
-  : envUrl || 'http://localhost:4000/api';
+const resolvedOrigin = isLocalBrowser
+  ? envUrl || 'http://localhost:4000'
+  : envUrl || REMOTE_API_ORIGIN;
+
+export const API_BASE_URL = `${resolvedOrigin}/api`;
+const apiBaseUrl = resolvedOrigin;
 
 export const apiClient = axios.create({
-  baseURL: API_BASE_URL,
+  baseURL: apiBaseUrl,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -17357,6 +17717,10 @@ import type { CatalogoEstado } from '../../configuracion/types/configuracion.typ
 import { esOrdenCerrada } from '../../operaciones/utils/operacionJson';
 import { OrdenEjecucionApk } from './OrdenEjecucionApk';
 import { TecnicoMenuDrawer, type SeccionMenuApk } from './TecnicoMenuDrawer';
+import {
+  EstadisticasDiaApkView,
+  type FiltroPeriodoStats,
+} from './EstadisticasDiaApkView';
 import { useMonitoreoJornada } from '../hooks/useMonitoreoJornada';
 import { apiClient } from '../../../lib/apiClient';
 import { flushOfflineQueue, getPendingItems } from '../services/offlineQueue';
@@ -17376,7 +17740,9 @@ const badgeEstadoMovil = (estado: string) => {
 
 export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
   const [menuAbierto, setMenuAbierto] = useState(false);
-  const [seccionMenu, setSeccionMenu] = useState<SeccionMenuApk>('ORDENES');
+  const [seccionMenu, setSeccionMenu] = useState<SeccionMenuApk>('RESUMEN');
+  const [periodoStats, setPeriodoStats] = useState<FiltroPeriodoStats>('HOY');
+  const [fechaStats, setFechaStats] = useState('');
   const [tab, setTab] = useState<'PENDIENTES' | 'CERRADAS'>('PENDIENTES');
   const [busqueda, setBusqueda] = useState('');
   const [filtroFecha, setFiltroFecha] = useState('');
@@ -17603,9 +17969,78 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
           />
         ) : (
           <div className="space-y-3">
-            {/* Etiqueta: Control de Jornada (Conexion/Desconexion + GPS continuo) */}
-            
+        {/* Etiqueta: Control de Jornada (Conexion/Desconexion + GPS continuo) */}
 
+        {seccionMenu === 'RESUMEN' ? (
+          <EstadisticasDiaApkView
+            usuario={usuario}
+            periodo={periodoStats}
+            onPeriodoChange={setPeriodoStats}
+            fechaFiltro={fechaStats}
+            onFechaFiltroChange={setFechaStats}
+            totalAsignadas={
+              typeof ordenes !== 'undefined'
+                ? ordenes.filter((o) => {
+                    const f = String(o.Fecha_Gestion || '').slice(0, 10);
+                    const okFecha = fechaStats
+                      ? f === fechaStats
+                      : periodoStats === 'HOY'
+                      ? f === new Date().toLocaleDateString('en-CA')
+                      : true;
+                    const est = String(o.Estado || '').trim().toUpperCase();
+                    const cerrada = [
+                      'FINALIZADO',
+                      'CANCELADO',
+                      'SIN FACILIDADES TÉCNICAS',
+                      'INASISTENCIA',
+                      'REPROGRAMA',
+                      'AUSENTE',
+                      'RESCATE',
+                    ].includes(est);
+                    return okFecha && !cerrada;
+                  }).length
+                : Number(conteoAsignadas ?? 0)
+            }
+            totalCerradas={
+              typeof ordenes !== 'undefined'
+                ? ordenes.filter((o) => {
+                    const f = String(o.Fecha_Gestion || '').slice(0, 10);
+                    const okFecha = fechaStats
+                      ? f === fechaStats
+                      : periodoStats === 'HOY'
+                      ? f === new Date().toLocaleDateString('en-CA')
+                      : true;
+                    const est = String(o.Estado || '').trim().toUpperCase();
+                    const cerrada = [
+                      'FINALIZADO',
+                      'CANCELADO',
+                      'SIN FACILIDADES TÉCNICAS',
+                      'INASISTENCIA',
+                      'REPROGRAMA',
+                      'AUSENTE',
+                      'RESCATE',
+                    ].includes(est);
+                    return okFecha && cerrada;
+                  }).length
+                : Number(conteoCerradas ?? 0)
+            }
+            totalFinalizadas={
+              typeof ordenes !== 'undefined'
+                ? ordenes.filter((o) => {
+                    const f = String(o.Fecha_Gestion || '').slice(0, 10);
+                    const okFecha = fechaStats
+                      ? f === fechaStats
+                      : periodoStats === 'HOY'
+                      ? f === new Date().toLocaleDateString('en-CA')
+                      : true;
+                    return okFecha && String(o.Estado || '').trim().toUpperCase() === 'FINALIZADO';
+                  }).length
+                : 0
+            }
+            onIrAOrdenes={() => setSeccionMenu('ORDENES')}
+          />
+        ) : (
+          <>
             {/* Pestañas Asignadas / Cerradas */}
             <div className="grid grid-cols-2 bg-neutral-200/75 p-1 rounded-xl text-xs font-bold">
               <button
@@ -17724,11 +18159,13 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
               })}
 
               {ordenesFiltradas.length === 0 && (
-                <div className="bg-white rounded-2xl border border-neutral-200 p-10 text-center text-xs font-semibold text-pf-gray">
+                <div className="bg-white p-8 rounded-2xl border border-neutral-200 text-center text-xs text-pf-gray">
                   No se encontraron órdenes con este filtro
                 </div>
               )}
             </div>
+          </>
+        )}
           </div>
         )}
       </main>

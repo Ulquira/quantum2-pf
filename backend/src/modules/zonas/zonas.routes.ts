@@ -10,20 +10,33 @@ import {
 
 export const zonasRouter = Router();
 
+const consultarCatalogoYDistritos = () =>
+  Promise.all([
+    dbPool.query<RowDataPacket[]>(
+      'SELECT id_zona, nombre FROM dev_ZONAS_CATALOGO ORDER BY nombre ASC'
+    ),
+    dbPool.query<RowDataPacket[]>(
+      `SELECT id_zona_distrito, distrito, distrito_norm, provincia, zona
+       FROM dev_ZONAS_DISTRITO
+       ORDER BY distrito ASC`
+    ),
+  ]);
+
 zonasRouter.get('/', async (_req, res) => {
   try {
-    await ensureTablasZonas();
+    let resultadoLectura: Awaited<ReturnType<typeof consultarCatalogoYDistritos>>;
+    try {
+      resultadoLectura = await consultarCatalogoYDistritos();
+    } catch (err) {
+      if ((err as { code?: string })?.code === 'ER_NO_SUCH_TABLE') {
+        await ensureTablasZonas();
+        resultadoLectura = await consultarCatalogoYDistritos();
+      } else {
+        throw err;
+      }
+    }
 
-    const [[catRows], [distRows]] = await Promise.all([
-      dbPool.query<RowDataPacket[]>(
-        'SELECT id_zona, nombre FROM dev_ZONAS_CATALOGO ORDER BY nombre ASC'
-      ),
-      dbPool.query<RowDataPacket[]>(
-        `SELECT id_zona_distrito, distrito, distrito_norm, provincia, zona
-         FROM dev_ZONAS_DISTRITO
-         ORDER BY distrito ASC`
-      ),
-    ]);
+    const [[catRows], [distRows]] = resultadoLectura;
 
     const conteoPorZona = new Map<string, number>();
     for (const d of distRows) {

@@ -13,18 +13,21 @@ import {
 } from 'lucide-react';
 import { PeruFibraLogo } from '../../../components/brand/PeruFibraLogo';
 import type { SesionUsuario } from '../../auth/types/auth.types';
+
 import type { OrdenOperacion } from '../../operaciones/types/operacion.types';
 import type { CatalogoEstado } from '../../configuracion/types/configuracion.types';
 import { esOrdenCerrada } from '../../operaciones/utils/operacionJson';
 import { OrdenEjecucionApk } from './OrdenEjecucionApk';
-import { TecnicoMenuDrawer, type SeccionMenuApk } from './TecnicoMenuDrawer';
-import {
+import { BloqueoUbicacionModal } from './BloqueoUbicacionModal';
+import { useGuardiaUbicacionApk } from '../hooks/useGuardiaUbicacionApk';import {
   EstadisticasDiaApkView,
   type FiltroPeriodoStats,
 } from './EstadisticasDiaApkView';
 import { useMonitoreoJornada } from '../hooks/useMonitoreoJornada';
 import { apiClient } from '../../../lib/apiClient';
 import { flushOfflineQueue, getPendingItems } from '../services/offlineQueue';
+import { TecnicoMenuDrawer } from './TecnicoMenuDrawer';
+import type { SeccionMenuApk } from './TecnicoMenuDrawer';
 
 interface Props {
   usuario: SesionUsuario;
@@ -184,8 +187,23 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
     ? 'En jornada · GPS activo'
     : 'Fuera de servicio';
 
+  const {
+    motivoBloqueo,
+    verificando: verificandoUbicacion,
+    validarUbicacion,
+  } = useGuardiaUbicacionApk(true);
+
   return (
-    <div className="min-h-screen w-full bg-[#F8F9FA] max-w-lg mx-auto sm:border-x sm:border-neutral-200 flex flex-col overflow-x-hidden">
+    <div className="min-h-screen bg-[#F8F9FA] text-neutral-900 flex flex-col max-w-lg mx-auto relative">
+      {motivoBloqueo && (
+        <BloqueoUbicacionModal
+          motivo={motivoBloqueo}
+          verificando={verificandoUbicacion}
+          onReintentar={() => {
+            void validarUbicacion(true);
+          }}
+        />
+      )}
       {!ordenSeleccionada && (
         <header className="w-full h-12 bg-pf-red text-white px-3 flex items-center justify-between sticky top-0 z-30 shadow-xs shrink-0">
           {/* Etiqueta: Izquierda simetrica (Menu + Marca compacta + Indicador con onda periodica) */}

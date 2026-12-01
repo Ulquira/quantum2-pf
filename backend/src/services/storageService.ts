@@ -1,3 +1,4 @@
+// Etiqueta: Servicio Cloud Storage (buquantum) con Signed URLs v4 cacheadas y fallback local
 import { Storage } from '@google-cloud/storage';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -8,13 +9,27 @@ const GCS_PREFIX = 'gcs://';
 const LOCAL_PREFIX = 'local://';
 const LOCAL_UPLOAD_ROOT = path.resolve(process.cwd(), 'uploads');
 
+const SIGNED_URL_EXPIRES_MS = 2 * 60 * 60 * 1000;
+const SIGNED_URL_CACHE_TTL_MS = 90 * 60 * 1000;
+const MAX_SIGNED_URL_CACHE = 2000;
+
 const gcpProjectId = process.env.GCP_PROJECT_ID?.trim();
 const gcsBucketName = process.env.GCS_BUCKET_NAME?.trim();
-const preferredDriver = (process.env.STORAGE_DRIVER || (gcsBucketName ? 'gcs' : 'local')).toLowerCase();
+const preferredDriver = (
+  process.env.STORAGE_DRIVER || (gcsBucketName ? 'gcs' : 'local')
+).toLowerCase();
 
 const storageClient = gcsBucketName
   ? new Storage(gcpProjectId ? { projectId: gcpProjectId } : undefined)
   : null;
+
+interface CachedSignedUrl {
+  url: string;
+  expiresAt: number;
+}
+
+// Etiqueta: Cache en memoria de Signed URLs para respuesta en 0ms al abrir galerias
+const signedUrlCache = new Map<string, CachedSignedUrl>();
 
 interface ParsedDataUrl {
   buffer: Buffer;
@@ -40,6 +55,38 @@ const EXT_TO_MIME: Record<string, string> = {
 
 const sanitizeSegment = (value: string): string =>
   value.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 80) || 'general';
+
+// Etiqueta: Estampa horaria exacta en zona America/Lima para nombres de archivo y metadatos
+const obtenerTimestampLima = (
+  fecha: Date = new Date()
+): {
+  fechaStamp: string;
+  horaStamp: string;
+  legibleLima: string;
+  isoConOffset: string;
+} => {
+  const partes = new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'America/Lima',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit',
+    hour: '2-digit',
+    minute: '2-digit',
+    second: '2-digit',
+    hour12: false,
+  }).formatToParts(fecha);
+
+  const mapa = Object.fromEntries(
+    partes.filter((p) => p.type !== 'literal').map((p) => [p.type, p.value])
+  );
+
+  const fechaStamp = `${mapa.year}-${mapa.month}-${mapa.day}`;
+  const horaStamp = `${mapa.hour}-${mapa.minute}-${mapa.second}`;
+  const legibleLima = `${fechaStamp} ${mapa.hour}:${mapa.minute}:${mapa.second} PET`;
+  const isoConOffset = `${fechaStamp}T${mapa.hour}:${mapa.minute}:${mapa.second}-05:00`;
+
+  return { fechaStamp, horaStamp, legibleLima, isoConOffset };
+};
 
 export const parseImageDataUrl = (dataUrl: string): ParsedDataUrl => {
   const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl.trim());
@@ -72,6 +119,7 @@ export interface UploadEvidenceResult {
   sizeBytes: number;
 }
 
+// Etiqueta: Subida de evidencia a gs://buquantum/img_quantum/evidencias/<OP>/<SECCION>/
 export const uploadEvidenceImage = async (
   idOperacion: string,
   seccion: string,
@@ -80,8 +128,9 @@ export const uploadEvidenceImage = async (
   const { buffer, contentType, extension } = parseImageDataUrl(dataUrl);
   const safeOp = sanitizeSegment(idOperacion);
   const safeSec = sanitizeSegment(seccion);
-  const uniqueName = `${Date.now()}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
-  const objectPath = `evidencias/${safeOp}/${safeSec}/${uniqueName}`;
+  const { fechaStamp, horaStamp, legibleLima, isoConOffset } = obtenerTimestampLima();
+  const uniqueName = `${fechaStamp}_${horaStamp}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
+  const objectPath = `img_quantum/evidencias/${safeOp}/${safeSec}/${uniqueName}`;
 
   if (preferredDriver === 'gcs' && storageClient && gcsBucketName) {
     try {
@@ -91,6 +140,12 @@ export const uploadEvidenceImage = async (
         contentType,
         metadata: {
           cacheControl: 'public, max-age=31536000',
+          customTime: isoConOffset,
+          metadata: {
+            fecha_hora_lima: legibleLima,
+            operacion: safeOp,
+            seccion: safeSec,
+          },
         },
       });
       return {
@@ -101,8 +156,7 @@ export const uploadEvidenceImage = async (
     } catch (error) {
       const msg = (error as Error).message || String(error);
       console.warn(
-        `[Storage] Falló subida a GCS (${gcsBucketName}): ${msg}. ` +
-          'Si usás ADC local, renová con "gcloud auth application-default login". Guardando en disco local.'
+        `[Storage] Falló subida a GCS (${gcsBucketName}): ${msg}. Guardando en disco local.`
       );
     }
   }
@@ -115,11 +169,13 @@ export const uploadEvidenceImage = async (
   };
 };
 
+// Etiqueta: Eliminacion fisica en GCS o disco local + limpieza de cache de URL firmada
 export const deleteEvidenceImage = async (storageRef: string | null | undefined): Promise<void> => {
   if (!storageRef) return;
 
   if (storageRef.startsWith(GCS_PREFIX) && storageClient && gcsBucketName) {
     const objectPath = storageRef.slice(GCS_PREFIX.length);
+    signedUrlCache.delete(objectPath);
     try {
       await storageClient.bucket(gcsBucketName).file(objectPath).delete({ ignoreNotFound: true });
     } catch (error) {
@@ -136,6 +192,7 @@ export const deleteEvidenceImage = async (storageRef: string | null | undefined)
   }
 };
 
+// Etiqueta: Streaming de respaldo para archivos locales o entornos sin firma IAM
 export const streamEvidenceImage = async (storageRef: string, res: Response): Promise<void> => {
   if (storageRef.startsWith(GCS_PREFIX)) {
     if (!storageClient || !gcsBucketName) {
@@ -183,14 +240,64 @@ export const streamEvidenceImage = async (storageRef: string, res: Response): Pr
   res.redirect(storageRef);
 };
 
+// Etiqueta: Construye URL de proxy del backend respetando HTTPS detras de Cloud Run
 export const buildPublicEvidenceUrl = (
   req: Request,
   idEvidencia: number,
   rawUrlArchivo: string
 ): string => {
   if (rawUrlArchivo.startsWith(GCS_PREFIX) || rawUrlArchivo.startsWith(LOCAL_PREFIX)) {
+    const forwardedProto = req.header('x-forwarded-proto')?.split(',')[0]?.trim();
+    const protocol = forwardedProto || req.protocol;
     const host = req.get('host');
-    return `${req.protocol}://${host}/api/apk/evidencias/${idEvidencia}/archivo`;
+    return `${protocol}://${host}/api/apk/evidencias/${idEvidencia}/archivo`;
   }
   return rawUrlArchivo;
+};
+
+// Etiqueta: Genera Signed URL v4 directa hacia Google Cloud Storage con cache y fallback seguro
+export const resolvePublicEvidenceUrl = async (
+  req: Request,
+  idEvidencia: number,
+  rawUrlArchivo: string
+): Promise<string> => {
+  if (rawUrlArchivo.startsWith(GCS_PREFIX) && storageClient && gcsBucketName) {
+    const objectPath = rawUrlArchivo.slice(GCS_PREFIX.length);
+    const ahora = Date.now();
+    const enCache = signedUrlCache.get(objectPath);
+
+    if (enCache && enCache.expiresAt > ahora) {
+      return enCache.url;
+    }
+
+    try {
+      const [signedUrl] = await storageClient
+        .bucket(gcsBucketName)
+        .file(objectPath)
+        .getSignedUrl({
+          version: 'v4',
+          action: 'read',
+          expires: ahora + SIGNED_URL_EXPIRES_MS,
+        });
+
+      if (signedUrlCache.size >= MAX_SIGNED_URL_CACHE) {
+        const claveMasAntigua = signedUrlCache.keys().next().value;
+        if (claveMasAntigua) signedUrlCache.delete(claveMasAntigua);
+      }
+
+      signedUrlCache.set(objectPath, {
+        url: signedUrl,
+        expiresAt: ahora + SIGNED_URL_CACHE_TTL_MS,
+      });
+
+      return signedUrl;
+    } catch (error) {
+      console.warn(
+        `[Storage] Fallback a proxy local para ${objectPath}:`,
+        (error as Error).message
+      );
+    }
+  }
+
+  return buildPublicEvidenceUrl(req, idEvidencia, rawUrlArchivo);
 };

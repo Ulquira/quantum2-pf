@@ -1,4 +1,4 @@
-// Etiqueta: Perfil de sesion autenticada para Web Admin y APK de Tecnicos
+// Etiqueta: Perfil de sesion autenticada con token JWT para Web Admin y APK de Tecnicos
 import type { RolUsuario } from '../../usuarios/types/usuario.types';
 
 export interface SesionUsuario {
@@ -10,4 +10,5 @@ export interface SesionUsuario {
   contrata: string | null;
   cuadrilla: string | null;
   zona_distrito: string | null;
+  token?: string;
 }

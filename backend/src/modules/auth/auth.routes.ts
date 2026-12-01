@@ -1,6 +1,7 @@
+// Etiqueta: Endpoint de autenticacion con emision de token JWT firmado para Web Admin y APK
 import { Router } from 'express';
 import { dbPool } from '../../config/db';
-import { verificarPassword } from '../../shared/authUtils';
+import { firmarTokenJwt, verificarPassword } from '../../shared/authUtils';
 
 export const authRouter = Router();
 
@@ -36,6 +37,19 @@ authRouter.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Contraseña incorrecta' });
     }
 
+    const nombreCompleto =
+      `${String(user.nombres || '')} ${String(user.apellidos || '')}`.trim() ||
+      String(user.id_user);
+
+    const token = firmarTokenJwt({
+      sub: String(user.id_user),
+      dni: String(user.dni),
+      nombre: nombreCompleto,
+      rol: String(user.rol),
+      contrata: user.contrata ? String(user.contrata) : null,
+      cuadrilla: user.cuadrilla ? String(user.cuadrilla) : null,
+    });
+
     res.json({
       id_user: user.id_user,
       dni: user.dni,
@@ -45,6 +59,7 @@ authRouter.post('/login', async (req, res) => {
       contrata: user.contrata,
       cuadrilla: user.cuadrilla,
       zona_distrito: user.zona_distrito,
+      token,
     });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });

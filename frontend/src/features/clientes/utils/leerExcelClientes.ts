@@ -1,6 +1,8 @@
-// Etiqueta: Lector universal .xlsx, .xls (BIFF, XML 2003, HTML, MHTML, UTF-16, TSV) y .csv
-import * as XLSX from 'xlsx';
+// Etiqueta: Lector universal .xlsx, .xls y .csv con carga diferida (Code Splitting) de SheetJS
+import type * as XLSXTypes from 'xlsx';
 import { leerXlsxDesdeZipXml } from './xlsxZipFallback';
+
+type XLSXModule = typeof XLSXTypes;
 
 const COLUMNAS_CLAVE = [
   'valida_cod_pedido',
@@ -17,6 +19,14 @@ const limpiarClave = (val: unknown): string =>
     .replace(/^["']|["']$/g, '')
     .trim();
 
+// Etiqueta: Carga dinamica del motor SheetJS solo al importar un padron en Web Admin
+const cargarModuloXlsx = async (): Promise<XLSXModule> => {
+  const mod = await import('xlsx');
+  return typeof mod.read === 'function'
+    ? mod
+    : (mod as unknown as { default: XLSXModule }).default;
+};
+
 // Etiqueta: Convierte una matriz 2D de celdas en arreglo de objetos detectando la fila de titulos
 const matrizAObjetos = (matriz: unknown[][]): Record<string, unknown>[] => {
   if (matriz.length < 2) return [];
@@ -30,7 +40,6 @@ const matrizAObjetos = (matriz: unknown[][]): Record<string, unknown>[] => {
     }
   }
 
-  // Si no coincidio nombre exacto, usar la primera fila con al menos 5 columnas con texto
   if (idxCabecera === -1) {
     idxCabecera = matriz.findIndex(
       (fila) => Array.isArray(fila) && fila.filter((c) => limpiarClave(c) !== '').length >= 5
@@ -61,7 +70,7 @@ const matrizAObjetos = (matriz: unknown[][]): Record<string, unknown>[] => {
 };
 
 // Etiqueta: Corrige hojas .xlsx/.xls cuyo metadato !ref viene truncado en A1
-const recalcularRangoHoja = (sheet: XLSX.WorkSheet) => {
+const recalcularRangoHoja = (XLSX: XLSXModule, sheet: XLSXTypes.WorkSheet) => {
   if (Array.isArray(sheet['!data']) && sheet['!data'].length > 0) return;
 
   let minR = Infinity;
@@ -86,12 +95,15 @@ const recalcularRangoHoja = (sheet: XLSX.WorkSheet) => {
   }
 };
 
-const extraerDesdeWorkbook = (workbook: XLSX.WorkBook): Record<string, unknown>[] => {
+const extraerDesdeWorkbook = (
+  XLSX: XLSXModule,
+  workbook: XLSXTypes.WorkBook
+): Record<string, unknown>[] => {
   for (const sheetName of workbook.SheetNames) {
     const sheet = workbook.Sheets[sheetName];
     if (!sheet) continue;
 
-    recalcularRangoHoja(sheet);
+    recalcularRangoHoja(XLSX, sheet);
 
     const matriz = XLSX.utils.sheet_to_json<unknown[]>(sheet, {
       header: 1,
@@ -105,7 +117,7 @@ const extraerDesdeWorkbook = (workbook: XLSX.WorkBook): Record<string, unknown>[
   return [];
 };
 
-// Etiqueta: Lector de .xls en formato XML Spreadsheet 2003 (<Workbook><Worksheet><Table><Row><Cell>)
+// Etiqueta: Lector de .xls en formato XML Spreadsheet 2003
 const extraerDesdeXmlSpreadsheet2003 = (xmlTexto: string): Record<string, unknown>[] => {
   const xmlLimpio = xmlTexto.replace(
     /&(?!(?:apos|quot|[gl]t|amp|#\d+|#x[\da-fA-F]+);)/g,
@@ -184,11 +196,11 @@ export const leerArchivoExcelClientes = async (
   const esZipXlsx = bytes[0] === 0x50 && bytes[1] === 0x4b;
   const esOleXls = bytes[0] === 0xd0 && bytes[1] === 0xcf;
 
-  // 1. Archivos binarios .xlsx o .xls BIFF8
   if (esZipXlsx || esOleXls) {
+    const XLSX = await cargarModuloXlsx();
     try {
       const wb = XLSX.read(bytes, { type: 'array' });
-      const filasWb = extraerDesdeWorkbook(wb);
+      const filasWb = extraerDesdeWorkbook(XLSX, wb);
       if (filasWb.length > 0) return filasWb;
     } catch {
       // Continua al extractor nativo ZIP/XML
@@ -201,7 +213,6 @@ export const leerArchivoExcelClientes = async (
     }
   }
 
-  // 2. Archivos .xls basados en texto (XML 2003, HTML, TSV UTF-16/Win1252) y .csv
   const texto = decodificarTextoArchivo(bytes);
 
   if (/<(?:ss:)?Workbook[\s>]/i.test(texto) && /<(?:ss:)?Row[\s>]/i.test(texto)) {
@@ -214,7 +225,6 @@ export const leerArchivoExcelClientes = async (
     if (filasHtml.length > 0) return filasHtml;
   }
 
-  // TSV directo (inmune a comillas sin cerrar en direcciones o comentarios)
   const lineas = texto.split(/\r?\n/).filter((l) => l.trim() !== '');
   if (lineas.length >= 2 && (lineas[0].match(/\t/g) || []).length >= 5) {
     const matrizTsv = lineas.map((linea) =>
@@ -224,7 +234,7 @@ export const leerArchivoExcelClientes = async (
     if (filasTsv.length > 0) return filasTsv;
   }
 
-  // CSV u otros formatos soportados por SheetJS
+  const XLSX = await cargarModuloXlsx();
   const wbTexto = XLSX.read(texto, { type: 'string', raw: false });
-  return extraerDesdeWorkbook(wbTexto);
+  return extraerDesdeWorkbook(XLSX, wbTexto);
 };

@@ -11,6 +11,7 @@ import { rastreoRouter } from './modules/rastreo/rastreo.routes';
 import { locationStore } from './services/locationStore';
 import { ensureTablaOperacionLogs } from './services/operacionLogService';
 import { ensureTablasZonas } from './services/zonaDistritoService';
+import { verificarTokenApi } from './shared/authMiddleware';
 
 const app = express();
 app.set('trust proxy', 1);
@@ -27,7 +28,10 @@ app.use(
   })
 );
 app.use(express.json({ limit: '50mb' }));
+// Etiqueta: Proteccion JWT global para todos los modulos bajo /api
+app.use('/api', verificarTokenApi);
 app.use(express.urlencoded({ limit: '50mb', extended: true }));
+
 
 app.get('/api/health', (_req, res) => {
   res.json({ ok: true, service: 'perufibra-api' });

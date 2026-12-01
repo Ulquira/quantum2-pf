@@ -1,4 +1,4 @@
-// Etiqueta: Barra superior con buscador, selector de Validacion y rango de fechas
+// Etiqueta: Barra superior de filtros con buscador, Validacion y rango de fechas
 import React from 'react';
 import { Search, X } from 'lucide-react';
 

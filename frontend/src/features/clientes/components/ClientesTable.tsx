@@ -1,4 +1,4 @@
-// Etiqueta: Tabla de Programacion con columna y filtro de Zona Operativa (sin columna Validacion)
+// Etiqueta: Tabla de Programacion con seleccion multiple, filtros en cabeceras y bloqueo sin validacion
 import React, { useMemo } from 'react';
 import { CalendarPlus, CheckCircle2, ChevronRight, Lock } from 'lucide-react';
 import type { ClienteUnico } from '../types/cliente.types';
@@ -22,6 +22,9 @@ interface Props {
   filtroEstado: string;
   onEstadoChange: (val: string) => void;
   estadosOperacion: string[];
+  seleccionados: string[];
+  onToggleSeleccion: (codPedido: string, shiftKey?: boolean, rangoCodigos?: string[]) => void;
+  onToggleTodosSeleccion: (codPedidos: string[]) => void;
   onSelectDetalle: (cliente: ClienteUnico) => void;
   onProgramar: (cliente: ClienteUnico) => void;
 }
@@ -35,19 +38,31 @@ const OPCIONES_MESH = [
 const claseBadgeOperacion = (estado: string) => {
   const est = estado.toUpperCase();
   if (est === 'FINALIZADO') {
-    return { pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80', dot: 'bg-emerald-500' };
+    return {
+      pill: 'bg-emerald-50 text-emerald-700 ring-1 ring-emerald-200/80',
+      dot: 'bg-emerald-500',
+    };
   }
   if (est === 'CANCELADO' || est === 'SIN FACILIDADES TÉCNICAS' || est === 'INASISTENCIA') {
-    return { pill: 'bg-pf-red/10 text-pf-red ring-1 ring-pf-red/20', dot: 'bg-pf-red' };
+    return {
+      pill: 'bg-pf-red/10 text-pf-red ring-1 ring-pf-red/20',
+      dot: 'bg-pf-red',
+    };
   }
   if (
     ['PROGRAMADO', 'EN CAMINO', 'EN PROCESO', 'REPROGRAMA', 'REGESTION', 'RESCATE', 'AUSENTE'].includes(
       est
     )
   ) {
-    return { pill: 'bg-pf-yellow/20 text-slate-900 ring-1 ring-pf-yellow/40', dot: 'bg-pf-yellow' };
+    return {
+      pill: 'bg-pf-yellow/20 text-slate-900 ring-1 ring-pf-yellow/40',
+      dot: 'bg-pf-yellow',
+    };
   }
-  return { pill: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200/80', dot: 'bg-slate-400' };
+  return {
+    pill: 'bg-slate-100 text-slate-600 ring-1 ring-slate-200/80',
+    dot: 'bg-slate-400',
+  };
 };
 
 const limpiarHorario = (tramo?: string | null): string => {
@@ -68,6 +83,9 @@ export const ClientesTable: React.FC<Props> = ({
   filtroEstado,
   onEstadoChange,
   estadosOperacion,
+  seleccionados,
+  onToggleSeleccion,
+  onToggleTodosSeleccion,
   onSelectDetalle,
   onProgramar,
 }) => {
@@ -115,11 +133,43 @@ export const ClientesTable: React.FC<Props> = ({
     [clientes, filtroMesh, filtroZona]
   );
 
+  const codigosProgramables = useMemo(
+    () =>
+      clientesVisibles
+        .filter((c) => {
+          const com = obtenerComercialCliente(c);
+          const estVal = (com.estado_validacion || '-').trim().toUpperCase();
+          const estOp = (c.ultimo_estado_op || '').trim().toUpperCase();
+          return (
+            estVal.includes('APROBADO') &&
+            estOp !== 'FINALIZADO' &&
+            estOp !== 'EN CAMINO' &&
+            estOp !== 'EN PROCESO'
+          );
+        })
+        .map((c) => c.valida_cod_pedido),
+    [clientesVisibles]
+  );
+
+  const todosMarcados =
+    codigosProgramables.length > 0 &&
+    codigosProgramables.every((cod) => seleccionados.includes(cod));
+
   return (
     <div className="pf-card overflow-x-auto">
       <table className="w-full text-left border-collapse text-[13px]">
         <thead>
           <tr className="border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400 bg-slate-50/80">
+            <th className="py-3 pl-4 pr-2 w-9">
+              <input
+                type="checkbox"
+                checked={todosMarcados}
+                onChange={(e) =>
+                  onToggleTodosSeleccion(e.target.checked ? codigosProgramables : [])
+                }
+                className="accent-[#D80319] cursor-pointer"
+              />
+            </th>
             <th className="py-3 px-4">Pedido</th>
             <th className="py-3 px-4">Agenda</th>
             <th className="py-3 px-4">Cliente / DNI</th>
@@ -162,7 +212,7 @@ export const ClientesTable: React.FC<Props> = ({
         <tbody className="divide-y divide-slate-100">
           {clientesVisibles.length === 0 && (
             <tr>
-              <td colSpan={9} className="py-14 text-center text-xs font-medium text-slate-400">
+              <td colSpan={10} className="py-14 text-center text-xs font-medium text-slate-400">
                 Sin resultados para los filtros seleccionados.
               </td>
             </tr>
@@ -199,15 +249,44 @@ export const ClientesTable: React.FC<Props> = ({
                     : 'bg-slate-50/40 opacity-75 cursor-not-allowed'
                 }`}
               >
+                <td
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!esAprobado || esFinalizado || enCampo) return;
+                    onToggleSeleccion(c.valida_cod_pedido, e.shiftKey, codigosProgramables);
+                  }}
+                  title={
+                    esAprobado && !esFinalizado && !enCampo
+                      ? 'Clic para marcar · Shift + clic para marcar rango'
+                      : undefined
+                  }
+                  className={`py-3.5 px-3.5 w-12 select-none ${
+                    esAprobado && !esFinalizado && !enCampo ? 'cursor-pointer' : 'cursor-not-allowed'
+                  }`}
+                >
+                  {esAprobado && !esFinalizado && !enCampo ? (
+                    <input
+                      type="checkbox"
+                      checked={seleccionados.includes(c.valida_cod_pedido)}
+                      onChange={() => {}}
+                      className="w-4 h-4 accent-[#D80319] cursor-pointer pointer-events-none rounded"
+                    />
+                  ) : (
+                    <span className="inline-block w-4" />
+                  )}
+                </td>
+
                 <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
                   {c.valida_cod_pedido}
                 </td>
+
                 <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
                   <div className="font-mono font-semibold text-slate-800 text-xs">{fechaMostrar}</div>
                   {tramoMostrar && (
                     <div className="text-[11px] font-mono text-slate-400">{tramoMostrar}</div>
                   )}
                 </td>
+
                 <td className="py-3.5 px-4">
                   <div className="font-semibold text-slate-900">{c.nom_cliente}</div>
                   <div className="text-xs text-slate-500 font-mono tabular-nums">
@@ -215,9 +294,11 @@ export const ClientesTable: React.FC<Props> = ({
                     {c.telefono ? ` · ${c.telefono}` : ''}
                   </div>
                 </td>
+
                 <td className="py-3.5 px-4 font-semibold text-slate-700 text-xs whitespace-nowrap">
                   {c.Distrito}
                 </td>
+
                 <td className="py-3.5 px-4 whitespace-nowrap">
                   {zonaActual ? (
                     <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-900/6 text-slate-800 border border-slate-200/80">
@@ -227,6 +308,7 @@ export const ClientesTable: React.FC<Props> = ({
                     <span className="text-[11px] font-medium text-slate-400">Sin zona</span>
                   )}
                 </td>
+
                 <td className="py-3.5 px-4 min-w-[180px]">
                   <div
                     className="text-xs font-medium text-slate-700 line-clamp-1"
@@ -246,6 +328,7 @@ export const ClientesTable: React.FC<Props> = ({
                     {modoMesh}
                   </span>
                 </td>
+
                 <td className="py-3.5 px-4 min-w-[240px] max-w-[380px]">
                   {com.comentario_validador && (
                     <div
@@ -264,6 +347,7 @@ export const ClientesTable: React.FC<Props> = ({
                     <span className="text-xs text-slate-300">—</span>
                   )}
                 </td>
+
                 <td className="py-3.5 px-4 whitespace-nowrap">
                   {ultimoEstado ? (
                     <div className="space-y-0.5">
@@ -302,6 +386,7 @@ export const ClientesTable: React.FC<Props> = ({
                     </span>
                   )}
                 </td>
+
                 <td
                   className="py-3.5 px-4 text-right whitespace-nowrap"
                   onClick={(e) => e.stopPropagation()}

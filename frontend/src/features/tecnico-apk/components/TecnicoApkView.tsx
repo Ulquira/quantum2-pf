@@ -89,10 +89,10 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
 
   const {
     enJornada,
-    jornada,
-    cambiandoJornada,
-    estadoGps,
-    iniciarJornada,
+    jornada: _jornada,
+    cambiandoJornada: _cambiandoJornada,
+    estadoGps: _estadoGps,
+    iniciarJornada: _iniciarJornada,
     finalizarJornada,
   } = useMonitoreoJornada({
     idUser: usuario.id_user,

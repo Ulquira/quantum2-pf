@@ -25,6 +25,160 @@ interface FilaOperacionActual {
   H_Fin: string | null;
 }
 
+// Etiqueta: Programacion masiva de multiples pedidos aprobados manteniendo cada validacion por pedido
+operacionesRouter.post('/programar-lote', async (req, res) => {
+  const pedidosRaw = Array.isArray(req.body?.pedidos)
+    ? (req.body.pedidos as string[])
+    : [];
+  const fecha_gestion = String(req.body?.fecha_gestion || '').trim();
+  const tramo_atencion = String(req.body?.tramo_atencion || '').trim();
+  const telefono_adicional = req.body?.telefono_adicional;
+  const comentario_programacion = req.body?.comentario_programacion;
+
+  const pedidosUnicos = Array.from(
+    new Set(pedidosRaw.map((p) => String(p || '').trim()).filter(Boolean))
+  );
+
+  if (pedidosUnicos.length === 0 || !fecha_gestion || !tramo_atencion) {
+    return res.status(400).json({
+      error: 'Seleccione pedidos y complete fecha y tramo horario.',
+    });
+  }
+
+  const actor = await extraerActorRequest(req);
+  const programados: string[] = [];
+  const bloqueados: { pedido: string; motivo: string }[] = [];
+
+  for (const codPedido of pedidosUnicos) {
+    const conn = await dbPool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const [cliRows] = await conn.query(
+        `SELECT
+           valida_cod_pedido,
+           UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), ''))) AS estado_val
+         FROM dev_CLIENTES
+         WHERE valida_cod_pedido = ?
+         LIMIT 1`,
+        [codPedido]
+      );
+      const cliente = (cliRows as { valida_cod_pedido: string; estado_val: string }[])[0];
+
+      if (!cliente) {
+        await conn.rollback();
+        bloqueados.push({ pedido: codPedido, motivo: 'Pedido no encontrado' });
+        continue;
+      }
+
+      if (!cliente.estado_val.includes('APROBADO')) {
+        await conn.rollback();
+        bloqueados.push({
+          pedido: codPedido,
+          motivo: `Sin validación APROBADO (${cliente.estado_val || 'SIN VALIDAR'})`,
+        });
+        continue;
+      }
+
+      const [activasRows] = await conn.query(
+        `SELECT IDoperacion, Estado
+         FROM dev_OPERACION
+         WHERE valida_cod_pedido = ? AND es_ultimo_cod = 1
+         ORDER BY Conteo_Operaciones DESC
+         LIMIT 1`,
+        [codPedido]
+      );
+      const ordenActiva = (activasRows as { IDoperacion: string; Estado: string | null }[])[0];
+      const estadoActivo = (ordenActiva?.Estado || '').trim().toUpperCase();
+
+      if (estadoActivo === 'EN CAMINO' || estadoActivo === 'EN PROCESO' || estadoActivo === 'FINALIZADO') {
+        await conn.rollback();
+        bloqueados.push({
+          pedido: codPedido,
+          motivo: `Estado actual: ${estadoActivo}`,
+        });
+        continue;
+      }
+
+      if (telefono_adicional !== undefined && String(telefono_adicional).trim() !== '') {
+        await conn.query(
+          'UPDATE dev_CLIENTES SET telefono_alternativo = ? WHERE valida_cod_pedido = ?',
+          [String(telefono_adicional).trim(), codPedido]
+        );
+      }
+
+      const [conteoRows] = await conn.query(
+        'SELECT COALESCE(MAX(Conteo_Operaciones), 0) AS max_conteo FROM dev_OPERACION WHERE valida_cod_pedido = ?',
+        [codPedido]
+      );
+      const siguienteConteo = Number((conteoRows as { max_conteo: number }[])[0]?.max_conteo || 0) + 1;
+
+      await conn.query(
+        'UPDATE dev_OPERACION SET es_ultimo_cod = 0 WHERE valida_cod_pedido = ?',
+        [codPedido]
+      );
+
+      const idOperacion = `OP-${codPedido}-V${siguienteConteo}-${Date.now().toString().slice(-4)}`;
+
+      await conn.query(
+        `INSERT INTO dev_OPERACION (
+          IDoperacion, valida_cod_pedido, Conteo_Operaciones, es_ultimo_cod,
+          fecha_gestion, tramo_atencion, Estado, SubEstado, comentario_programacion
+        ) VALUES (?, ?, ?, 1, ?, ?, 'PENDIENTE', 'POR ASIGNAR CUADRILLA', ?)`,
+        [
+          idOperacion,
+          codPedido,
+          siguienteConteo,
+          fecha_gestion,
+          tramo_atencion,
+          comentario_programacion ? String(comentario_programacion).trim() : null,
+        ]
+      );
+
+      await conn.query(
+        `UPDATE dev_CLIENTES
+         SET fecha_programacion = ?,
+             horario = COALESCE(NULLIF(TRIM(?), ''), horario)
+         WHERE valida_cod_pedido = ?`,
+        [fecha_gestion, tramo_atencion, codPedido]
+      );
+
+      await registrarLogOperacion({
+        IDoperacion: idOperacion,
+        valida_cod_pedido: codPedido,
+        origen: 'WEB',
+        accion: 'PROGRAMACION',
+        estado_nuevo: 'PENDIENTE',
+        subestado_nuevo: 'POR ASIGNAR CUADRILLA',
+        detalle: `Visita V${siguienteConteo} agendada para ${fecha_gestion} (${tramo_atencion})`,
+        cambios: {
+          fecha_gestion,
+          tramo_atencion,
+          conteo_operaciones: siguienteConteo,
+          ...(comentario_programacion ? { comentario: String(comentario_programacion).trim() } : {}),
+        },
+        actor,
+      }, conn);
+
+      await conn.commit();
+      programados.push(codPedido);
+    } catch (err) {
+      await conn.rollback();
+      bloqueados.push({ pedido: codPedido, motivo: (err as Error).message });
+    } finally {
+      conn.release();
+    }
+  }
+
+  res.json({
+    ok: true,
+    total_programados: programados.length,
+    total_bloqueados: bloqueados.length,
+    programados,
+    bloqueados,
+  });
+});
+
 operacionesRouter.post('/programar', async (req, res) => {
   const {
     valida_cod_pedido,

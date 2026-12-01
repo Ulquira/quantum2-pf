@@ -1,20 +1,21 @@
-// Etiqueta: Contenedor principal modular del modulo Clientes con paginacion, TanStack Query y filtros en servidor
+// Etiqueta: Vista principal de Programacion con filtros por columna y programacion individual o en lote
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Upload, Download, RefreshCw, Loader2, ChevronLeft, ChevronRight } from 'lucide-react';
+import { Download, RefreshCw, Upload } from 'lucide-react';
+import { apiClient } from '../../../lib/apiClient';
 import type { ClienteUnico } from '../types/cliente.types';
-import { ProgramarOrdenModal } from './ProgramarOrdenModal';
-import { ClienteDetalleDrawer } from './ClienteDetalleDrawer';
 import { ClientesFiltrosBar } from './ClientesFiltrosBar';
 import { ClientesTable } from './ClientesTable';
-import { exportarClientesCsv } from '../services/exportarClientes';
-import { leerArchivoExcelClientes } from '../utils/leerExcelClientes';
-import { apiClient } from '../../../lib/apiClient';
+import { ClienteDetalleDrawer } from './ClienteDetalleDrawer';
+import { ProgramarOrdenModal } from './ProgramarOrdenModal';
+import { ProgramarLoteModal } from './ProgramarLoteModal';
 
-const PAGE_SIZE = 50;
+interface Props {
+  onOrdenProgramada?: () => void;
+}
 
-interface ClientesPaginadosResponse {
+interface RespuestaClientes {
   data: ClienteUnico[];
   pagination: {
     page: number;
@@ -30,11 +31,9 @@ interface ClientesPaginadosResponse {
   };
 }
 
-interface Props {
-  onOrdenProgramada: () => void;
-}
+const LIMIT = 25;
 
-export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
+export const ClientesView: React.FC<Props> = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const estadoDesdeUrl = searchParams.get('estado') || 'TODOS';
@@ -52,6 +51,9 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
   const [importando, setImportando] = useState(false);
   const [clienteDetalle, setClienteDetalle] = useState<ClienteUnico | null>(null);
   const [clienteAProgramar, setClienteAProgramar] = useState<ClienteUnico | null>(null);
+  const [seleccionados, setSeleccionados] = useState<string[]>([]);
+  const [ultimoAnclaSeleccion, setUltimoAnclaSeleccion] = useState<string | null>(null);
+  const [abrirLote, setAbrirLote] = useState(false);
 
   useEffect(() => {
     setFiltroEstado(estadoDesdeUrl);
@@ -66,46 +68,52 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
   };
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setBusquedaDebounced(busqueda.trim());
-    }, 300);
-    return () => window.clearTimeout(timer);
+    const t = setTimeout(() => setBusquedaDebounced(busqueda), 250);
+    return () => clearTimeout(t);
   }, [busqueda]);
 
   useEffect(() => {
     setPage(1);
-  }, [busquedaDebounced, filtroDistrito, filtroValidacion, filtroEstado, fechaDesde, fechaHasta]);
+  }, [
+    busquedaDebounced,
+    filtroDistrito,
+    filtroZona,
+    filtroValidacion,
+    filtroMesh,
+    filtroEstado,
+    fechaDesde,
+    fechaHasta,
+  ]);
 
   const {
     data: respuesta,
-    isFetching: loading,
+    isLoading,
+    isFetching,
     refetch: cargarClientes,
   } = useQuery({
     queryKey: [
       'clientes',
-      {
-        page,
-        q: busquedaDebounced,
-        distrito: filtroDistrito,
-        validacion: filtroValidacion,
-        estado: filtroEstado,
-        fechaDesde,
-        fechaHasta,
-      },
+      page,
+      busquedaDebounced,
+      filtroDistrito,
+      filtroValidacion,
+      filtroEstado,
+      fechaDesde,
+      fechaHasta,
     ],
     queryFn: async () => {
-      const params: Record<string, string> = {
-        page: String(page),
-        limit: String(PAGE_SIZE),
-      };
-      if (busquedaDebounced) params.q = busquedaDebounced;
-      if (filtroDistrito !== 'TODOS') params.distrito = filtroDistrito;
-      if (filtroValidacion !== 'TODOS') params.validacion = filtroValidacion;
-      if (filtroEstado !== 'TODOS') params.estado = filtroEstado;
-      if (fechaDesde) params.fecha_desde = fechaDesde;
-      if (fechaHasta) params.fecha_hasta = fechaHasta;
-
-      const { data } = await apiClient.get<ClientesPaginadosResponse>('/clientes', { params });
+      const { data } = await apiClient.get<RespuestaClientes>('/clientes', {
+        params: {
+          page,
+          limit: LIMIT,
+          q: busquedaDebounced || undefined,
+          distrito: filtroDistrito !== 'TODOS' ? filtroDistrito : undefined,
+          validacion: filtroValidacion !== 'TODOS' ? filtroValidacion : undefined,
+          estado: filtroEstado !== 'TODOS' ? filtroEstado : undefined,
+          desde: fechaDesde || undefined,
+          hasta: fechaHasta || undefined,
+        },
+      });
       return data;
     },
     placeholderData: keepPreviousData,
@@ -119,36 +127,99 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
   const estadosOperacionUnicos = respuesta?.filtros?.estadosOperacion || [];
   const zonasUnicas = respuesta?.filtros?.zonas || [];
 
-  const importarArchivoExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-
+  const manejarImportarExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const archivo = e.target.files?.[0];
+    if (!archivo) return;
     setImportando(true);
     try {
-      const registros = await leerArchivoExcelClientes(file);
-      if (registros.length === 0) {
-        throw new Error('No se encontraron filas válidas en el archivo Excel.');
-      }
-
-      const TAMANO_LOTE = 250;
-      for (let i = 0; i < registros.length; i += TAMANO_LOTE) {
-        const lote = registros.slice(i, i + TAMANO_LOTE);
-        await apiClient.post('/clientes/importar', { registros: lote });
-      }
-
+      const formData = new FormData();
+      formData.append('archivo', archivo);
+      const { data } = await apiClient.post<{
+        insertados: number;
+        actualizados: number;
+        errores: number;
+      }>('/clientes/importar-excel', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      alert(
+        `Importación completada: ${data.insertados} nuevos, ${data.actualizados} actualizados (${data.errores} errores)`
+      );
       setPage(1);
       await cargarClientes();
       queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
     } catch (err) {
-      alert(`Error al importar: ${(err as Error).message}`);
+      alert((err as Error).message);
     } finally {
       setImportando(false);
       e.target.value = '';
     }
   };
 
+  const exportarCsvActual = () => {
+    const headers = [
+      'Pedido',
+      'Fecha',
+      'Tramo',
+      'Cliente',
+      'DNI',
+      'Telefono',
+      'Distrito',
+      'Zona',
+      'Plan',
+      'UltimoEstado',
+    ];
+    const filas = clientes.map((c) => [
+      c.valida_cod_pedido,
+      (c.ultima_fecha_gestion || c.fecha_programacion || '').slice(0, 10),
+      c.ultimo_tramo || c.horario || '',
+      c.nom_cliente,
+      c.dni_cliente,
+      c.telefono || '',
+      c.Distrito,
+      c.Zona || '',
+      c.Paquete || c.Campaña || '',
+      c.ultimo_estado_op || 'SIN PROGRAMAR',
+    ]);
+    const csv = [headers, ...filas]
+      .map((r) => r.map((v) => `"${String(v ?? '').replace(/"/g, '""')}"`).join(','))
+      .join('\n');
+    const blob = new Blob([`\uFEFF${csv}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `programacion_perufibra_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  // Etiqueta: Seleccion individual o de punto a punto con Shift sobre pedidos programables
+  const toggleSeleccionUno = (
+    cod: string,
+    shiftKey = false,
+    rangoCodigos: string[] = []
+  ) => {
+    setSeleccionados((prev) => {
+      if (shiftKey && ultimoAnclaSeleccion && rangoCodigos.length > 0) {
+        const idxInicio = rangoCodigos.indexOf(ultimoAnclaSeleccion);
+        const idxFin = rangoCodigos.indexOf(cod);
+        if (idxInicio !== -1 && idxFin !== -1) {
+          const desde = Math.min(idxInicio, idxFin);
+          const hasta = Math.max(idxInicio, idxFin);
+          const tramo = rangoCodigos.slice(desde, hasta + 1);
+          const debeMarcar = !prev.includes(cod);
+          if (debeMarcar) {
+            return Array.from(new Set([...prev, ...tramo]));
+          }
+          return prev.filter((id) => !tramo.includes(id));
+        }
+      }
+      return prev.includes(cod) ? prev.filter((id) => id !== cod) : [...prev, cod];
+    });
+    setUltimoAnclaSeleccion(cod);
+  };
+
   return (
-    <div className="p-6 lg:p-8 space-y-5 pf-fade-in">
+    <div className="p-6 space-y-5 w-full">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Programación</h1>
@@ -157,36 +228,33 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
+            type="button"
             onClick={() => cargarClientes()}
             title="Actualizar"
-            className="pf-btn-secondary p-2.5 rounded-xl cursor-pointer"
+            className="pf-btn-secondary p-2 rounded-xl cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-pf-red' : ''}`} />
+            <RefreshCw className={`w-4 h-4 ${isFetching ? 'animate-spin text-pf-red' : ''}`} />
           </button>
 
           <button
-            onClick={() => exportarClientesCsv(clientes)}
-            disabled={clientes.length === 0}
-            className="pf-btn-secondary flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl disabled:opacity-40 text-xs font-semibold cursor-pointer"
+            type="button"
+            onClick={exportarCsvActual}
+            className="pf-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer"
           >
-            <Download className="w-4 h-4" />
-            <span>Exportar CSV</span>
+            <Download className="w-3.5 h-3.5" /> Exportar CSV
           </button>
 
-          <label className="pf-btn-primary flex items-center gap-2 px-4 py-2.5 rounded-xl text-xs font-semibold cursor-pointer">
-            {importando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
-            <span>{importando ? 'Importando...' : 'Importar Excel'}</span>
+          <label className="pf-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
+            <Upload className="w-3.5 h-3.5" />
+            {importando ? 'Importando...' : 'Importar Excel'}
             <input
               type="file"
-              accept=".xls,.xlsx,.csv,application/vnd.ms-excel,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-              onClick={(e) => {
-                e.currentTarget.value = '';
-              }}
-              onChange={importarArchivoExcel}
-              className="hidden"
+              accept=".xlsx,.xls,.csv"
+              onChange={manejarImportarExcel}
               disabled={importando}
+              className="hidden"
             />
           </label>
         </div>
@@ -220,49 +288,82 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
         }}
       />
 
-      <ClientesTable
-        clientes={clientes}
-        filtroDistrito={filtroDistrito}
-        onDistritoChange={setFiltroDistrito}
-        distritos={distritosUnicos}
-        filtroZona={filtroZona}
-        onZonaChange={setFiltroZona}
-        zonas={zonasUnicas}
-        filtroMesh={filtroMesh}
-        onMeshChange={setFiltroMesh}
-        filtroEstado={filtroEstado}
-        onEstadoChange={cambiarFiltroEstado}
-        estadosOperacion={estadosOperacionUnicos}
-        onSelectDetalle={setClienteDetalle}
-        onProgramar={setClienteAProgramar}
-      />
-
-      {totalPages > 1 && (
-        <div className="pf-card flex items-center justify-between px-4 py-3 text-xs">
-          <span className="text-slate-600 tabular-nums">
-            Mostrando <b className="text-slate-900">{clientes.length}</b> de{' '}
-            <b className="text-slate-900">{total}</b> clientes · Página{' '}
-            <b className="text-slate-900">{page}</b> de <b className="text-slate-900">{totalPages}</b>
+      {seleccionados.length > 0 && (
+        <div className="pf-card px-4 py-2.5 flex items-center justify-between gap-3 border-pf-red/25 bg-pf-red/[0.03]">
+          <span className="text-xs font-bold text-slate-900">
+            {seleccionados.length}{' '}
+            {seleccionados.length === 1 ? 'pedido seleccionado' : 'pedidos seleccionados'}
           </span>
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-2">
             <button
               type="button"
-              disabled={page <= 1 || loading}
-              onClick={() => setPage((p) => Math.max(1, p - 1))}
-              className="pf-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => setSeleccionados([])}
+              className="pf-btn-secondary px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
             >
-              <ChevronLeft className="w-3.5 h-3.5" /> Anterior
+              Deseleccionar
             </button>
             <button
               type="button"
-              disabled={page >= totalPages || loading}
-              onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
-              className="pf-btn-secondary inline-flex items-center gap-1 px-3 py-1.5 rounded-lg font-semibold disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed"
+              onClick={() => setAbrirLote(true)}
+              className="pf-btn-primary inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
             >
-              Siguiente <ChevronRight className="w-3.5 h-3.5" />
+              Programar seleccionados
             </button>
           </div>
         </div>
+      )}
+
+      {isLoading && !respuesta ? (
+        <div className="pf-card p-16 text-center text-xs font-medium text-slate-400">
+          Cargando pedidos...
+        </div>
+      ) : (
+        <>
+          <ClientesTable
+            clientes={clientes}
+            filtroDistrito={filtroDistrito}
+            onDistritoChange={setFiltroDistrito}
+            distritos={distritosUnicos}
+            filtroZona={filtroZona}
+            onZonaChange={setFiltroZona}
+            zonas={zonasUnicas}
+            filtroMesh={filtroMesh}
+            onMeshChange={setFiltroMesh}
+            filtroEstado={filtroEstado}
+            onEstadoChange={cambiarFiltroEstado}
+            estadosOperacion={estadosOperacionUnicos}
+            seleccionados={seleccionados}
+            onToggleSeleccion={toggleSeleccionUno}
+            onToggleTodosSeleccion={setSeleccionados}
+            onSelectDetalle={setClienteDetalle}
+            onProgramar={setClienteAProgramar}
+          />
+          {totalPages > 1 && (
+            <div className="pf-card px-4 py-3 flex items-center justify-between text-xs">
+              <span className="font-mono text-slate-500 tabular-nums">
+                Página {page} de {totalPages} · {total} registros
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  disabled={page <= 1}
+                  onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  className="pf-btn-secondary px-3 py-1.5 rounded-xl font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  disabled={page >= totalPages}
+                  onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  className="pf-btn-secondary px-3 py-1.5 rounded-xl font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  Siguiente
+                </button>
+              </div>
+            </div>
+          )}
+        </>
       )}
 
       <ClienteDetalleDrawer
@@ -280,9 +381,20 @@ export const ClientesView: React.FC<Props> = ({ onOrdenProgramada }) => {
         onSuccess={() => {
           cargarClientes();
           queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
-          onOrdenProgramada();
         }}
       />
+
+      {abrirLote && (
+        <ProgramarLoteModal
+          clientes={clientes.filter((c) => seleccionados.includes(c.valida_cod_pedido))}
+          onClose={() => setAbrirLote(false)}
+          onSuccess={() => {
+            setSeleccionados([]);
+            cargarClientes();
+            queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
+          }}
+        />
+      )}
     </div>
   );
 };

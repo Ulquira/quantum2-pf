@@ -34,9 +34,7 @@ export const inicializarNotificacionesPushApk = async (
       void registrarTokenPushEnBackend(idUser, token.value).catch(() => {});
     });
 
-    await PushNotifications.addListener('registrationError', () => {
-      // Sin token disponible en este dispositivo o entorno
-    });
+    await PushNotifications.addListener('registrationError', () => {});
 
     await PushNotifications.addListener(
       'pushNotificationReceived',

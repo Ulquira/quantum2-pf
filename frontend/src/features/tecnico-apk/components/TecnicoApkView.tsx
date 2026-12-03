@@ -26,6 +26,7 @@ import { useGuardiaUbicacionApk } from '../hooks/useGuardiaUbicacionApk';import 
 import { useMonitoreoJornada } from '../hooks/useMonitoreoJornada';
 import { apiClient } from '../../../lib/apiClient';
 import { flushOfflineQueue, getPendingItems } from '../services/offlineQueue';
+import { inicializarNotificacionesPushApk } from '../services/pushNotificacionesApk';
 import { TecnicoMenuDrawer } from './TecnicoMenuDrawer';
 import type { SeccionMenuApk } from './TecnicoMenuDrawer';
 
@@ -129,6 +130,20 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
     await finalizarJornada('LOGOUT');
     onLogout();
   };
+
+  // Etiqueta: Suscripcion a notificaciones Push FCM y recarga automatica de ordenes
+  useEffect(() => {
+    if (!usuario?.id_user) return;
+    void inicializarNotificacionesPushApk(
+      usuario.id_user,
+      () => {
+        void cargarMisOrdenes();
+      },
+      () => {
+        void cargarMisOrdenes();
+      }
+    ).catch(() => {});
+  }, [usuario?.id_user, cargarMisOrdenes]);
 
   useEffect(() => {
     revisarPendientes();

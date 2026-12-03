@@ -372,6 +372,36 @@ apkRouter.post('/push/registrar-token', async (req, res) => {
   const fcmToken = String(req.body?.fcm_token || '').trim();
   const plataforma = String(req.body?.plataforma || 'android').trim().slice(0, 24);
 
+  if (!idUser || !fcmToken) {
+    return res.status(400).json({ error: 'id_user y fcm_token son obligatorios' });
+  }
+
+  try {
+    await dbPool.query(
+      `CREATE TABLE IF NOT EXISTS dev_USER_PUSH_TOKENS (
+         id INT AUTO_INCREMENT PRIMARY KEY,
+         id_user VARCHAR(64) NOT NULL,
+         fcm_token VARCHAR(512) NOT NULL,
+         plataforma VARCHAR(24) NOT NULL DEFAULT 'android',
+         actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+         UNIQUE KEY uq_user_token (id_user, fcm_token(255)),
+         KEY idx_user (id_user)
+       )`
+    );
+
+    await dbPool.query(
+      `INSERT INTO dev_USER_PUSH_TOKENS (id_user, fcm_token, plataforma)
+       VALUES (?, ?, ?)
+       ON DUPLICATE KEY UPDATE plataforma = VALUES(plataforma), actualizado_at = CURRENT_TIMESTAMP`,
+      [idUser, fcmToken, plataforma]
+    );
+
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
 // Etiqueta: Disparo de notificacion push a los dispositivos registrados de un usuario y depuracion de tokens
 apkRouter.post('/push/enviar', async (req, res) => {
   const idUserDestino = String(req.body?.id_user || req.usuarioAuth?.sub || '').trim();
@@ -424,35 +454,6 @@ apkRouter.post('/push/enviar', async (req, res) => {
     }
 
     res.json({ ok: true, ...resultado });
-  } catch (error) {
-    res.status(500).json({ error: (error as Error).message });
-  }
-});
-
-  if (!idUser || !fcmToken) {
-    return res.status(400).json({ error: 'id_user y fcm_token son obligatorios' });
-  }
-
-  try {
-    await dbPool.query(
-      `CREATE TABLE IF NOT EXISTS dev_USER_PUSH_TOKENS (
-         id INT AUTO_INCREMENT PRIMARY KEY,
-         id_user VARCHAR(64) NOT NULL,
-         fcm_token VARCHAR(512) NOT NULL,
-         plataforma VARCHAR(24) NOT NULL DEFAULT 'android',
-         actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-         UNIQUE KEY uq_user_token (id_user, fcm_token(255)),
-         KEY idx_user (id_user)
-       )`
-    );
-
-    await dbPool.query(
-      `INSERT INTO dev_USER_PUSH_TOKENS (id_user, fcm_token, plataforma)
-       VALUES (?, ?, ?)
-       ON DUPLICATE KEY UPDATE plataforma = VALUES(plataforma), actualizado_at = CURRENT_TIMESTAMP`,
-      [idUser, fcmToken, plataforma]
-    );
-    res.json({ ok: true });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }

@@ -7,6 +7,7 @@ import {
   registrarLogOperacion,
   type AccionLogOperacion,
 } from '../../services/operacionLogService';
+import { notificarOrdenAsignadaPush } from '../../services/pushNotificationService';
 import { zonasRouter } from '../zonas/zonas.routes';
 
 export const operacionesRouter = Router();
@@ -889,6 +890,72 @@ operacionesRouter.patch('/:id', async (req, res) => {
     }
 
     await conn.commit();
+
+    // Etiqueta: Disparo asincrono de notificacion Push FCM al asignar o reasignar cuadrilla/tecnico
+    const huboNuevaAsignacion =
+      !cierraVisitaAhora &&
+      !esReprogramaConFecha &&
+      (cambioDespacho || (Boolean(tecnicoFinal) && tecnicoFinal !== actual.id_tecnico));
+
+    if (huboNuevaAsignacion && (tecnicoFinal || (partnerFinal && cuadrillaFinal))) {
+      void (async () => {
+        const destinatarios = new Set<string>();
+        if (tecnicoFinal && (!cambioDespacho || tecnicoFinal !== actual.id_tecnico)) {
+          destinatarios.add(String(tecnicoFinal).trim());
+        }
+
+        if (partnerFinal && cuadrillaFinal) {
+          const [tecsCuadrilla] = await dbPool.query(
+            `SELECT id_user FROM dev_USER
+             WHERE rol = 'TECNICO' AND activo = 1 AND contrata = ? AND cuadrilla = ?`,
+            [partnerFinal, cuadrillaFinal]
+          );
+          for (const fila of tecsCuadrilla as { id_user?: string }[]) {
+            if (fila.id_user) destinatarios.add(String(fila.id_user).trim());
+          }
+        }
+
+        if (destinatarios.size === 0) return;
+
+        let clienteNombre: string | null = null;
+        let distritoCliente: string | null = null;
+        let direccionCliente: string | null = null;
+
+        if (codPedido) {
+          const [cliPushRows] = await dbPool.query(
+            `SELECT nom_cliente, Distrito, direccion_cliente
+             FROM dev_CLIENTES
+             WHERE valida_cod_pedido = ?
+             LIMIT 1`,
+            [codPedido]
+          );
+          const cliPush = (
+            cliPushRows as {
+              nom_cliente?: string | null;
+              Distrito?: string | null;
+              direccion_cliente?: string | null;
+            }[]
+          )[0];
+          clienteNombre = cliPush?.nom_cliente ?? null;
+          distritoCliente = cliPush?.Distrito ?? null;
+          direccionCliente = cliPush?.direccion_cliente ?? null;
+        }
+
+        for (const idTecDestino of destinatarios) {
+          notificarOrdenAsignadaPush(dbPool, {
+            idOperacion,
+            idTecnico: idTecDestino,
+            tipoOrden: codPedido ? `Pedido ${codPedido}` : 'Instalación FTTH',
+            cliente: clienteNombre,
+            distrito: distritoCliente,
+            direccion: direccionCliente,
+          });
+        }
+      })().catch((err) => {
+        console.error('[Push Operaciones] Error preparando alerta:', (err as Error).message);
+      });
+    }
+
     res.json({ ok: true, Estado: estadoFinal, SubEstado: subEstadoFinal });
   } catch (error) {
     await conn.rollback();

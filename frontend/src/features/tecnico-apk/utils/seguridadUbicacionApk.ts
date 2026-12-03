@@ -25,7 +25,49 @@ interface MuestraCoordenadaReciente {
   timestampMs: number;
 }
 
+const STORAGE_ULTIMA_MUESTRA_KEY = 'pf_apk_ultima_muestra_gps';
+const VENTANA_SALTO_RAPIDO_SEG = 15;
+const DISTANCIA_SALTO_RAPIDO_M = 400;
+const VELOCIDAD_MAX_MS = 45;
+const VENTANA_MAX_COMPARACION_MS = 10 * 60 * 1000;
+
 const historialMuestras: MuestraCoordenadaReciente[] = [];
+
+const leerUltimaMuestraPersistida = (): MuestraCoordenadaReciente | null => {
+  try {
+    if (typeof localStorage === 'undefined') return null;
+    const raw = localStorage.getItem(STORAGE_ULTIMA_MUESTRA_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<MuestraCoordenadaReciente>;
+    if (
+      typeof parsed.lat === 'number' &&
+      Number.isFinite(parsed.lat) &&
+      typeof parsed.lng === 'number' &&
+      Number.isFinite(parsed.lng) &&
+      typeof parsed.timestampMs === 'number' &&
+      Number.isFinite(parsed.timestampMs)
+    ) {
+      return {
+        lat: parsed.lat,
+        lng: parsed.lng,
+        accuracy: typeof parsed.accuracy === 'number' ? parsed.accuracy : null,
+        timestampMs: parsed.timestampMs,
+      };
+    }
+  } catch {
+    // Ignora errores de almacenamiento local
+  }
+  return null;
+};
+
+const guardarUltimaMuestraPersistida = (muestra: MuestraCoordenadaReciente): void => {
+  try {
+    if (typeof localStorage === 'undefined') return;
+    localStorage.setItem(STORAGE_ULTIMA_MUESTRA_KEY, JSON.stringify(muestra));
+  } catch {
+    // Ignora errores de almacenamiento local
+  }
+};
 
 const calcularDistanciaHaversineM = (
   lat1: number,
@@ -44,7 +86,13 @@ const calcularDistanciaHaversineM = (
   return 2 * rM * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 };
 
-// Etiqueta: Heuristica anti-Fake GPS para saltos irreales, precision falsa y lecturas clonadas
+const esPosicionSimuladaNativa = (pos: unknown): boolean => {
+  if (!pos || typeof pos !== 'object') return false;
+  const obj = pos as Record<string, unknown>;
+  return Boolean(obj.mockLocations || obj.isMock || obj.mock);
+};
+
+// Etiqueta: Heuristica anti-Fake GPS para saltos bruscos, velocidades irreales y flags de simulacion
 const detectarAnomaliaCoordenada = (
   lat: number,
   lng: number,
@@ -55,38 +103,45 @@ const detectarAnomaliaCoordenada = (
   if (Math.abs(lat) > 90 || Math.abs(lng) > 180) return true;
   if (lat === 0 && lng === 0) return true;
 
-  if (accuracy !== null && accuracy <= 0) return true;
+  if (accuracy !== null && (!Number.isFinite(accuracy) || accuracy <= 0)) return true;
 
-  if (speed !== null && Number.isFinite(speed) && (speed < 0 || speed > 55)) {
+  if (speed !== null && Number.isFinite(speed) && (speed < 0 || speed > VELOCIDAD_MAX_MS)) {
     return true;
   }
 
   const ahora = Date.now();
-  const previa = historialMuestras[historialMuestras.length - 1];
+  const previaMemoria = historialMuestras[historialMuestras.length - 1];
+  const previaPersistida = leerUltimaMuestraPersistida();
+  const previa =
+    previaMemoria && (!previaPersistida || previaMemoria.timestampMs >= previaPersistida.timestampMs)
+      ? previaMemoria
+      : previaPersistida;
 
-  if (previa && ahora - previa.timestampMs > 0) {
-    const dtSeg = (ahora - previa.timestampMs) / 1000;
+  if (previa && ahora > previa.timestampMs && ahora - previa.timestampMs <= VENTANA_MAX_COMPARACION_MS) {
+    const dtSeg = Math.max(0.25, (ahora - previa.timestampMs) / 1000);
     const distMetros = calcularDistanciaHaversineM(previa.lat, previa.lng, lat, lng);
 
-    // Salto mayor a 1.5 km en menos de 4 segundos indica teletransporte por Fake GPS
-    if (dtSeg <= 4 && distMetros > 1500) {
+    // Salto brusco en pocos segundos (ej. > 400m en <= 15s) indica teletransporte
+    if (dtSeg <= VENTANA_SALTO_RAPIDO_SEG && distMetros > DISTANCIA_SALTO_RAPIDO_M) {
       return true;
     }
 
-    // Velocidad promedio imposible (> 60 m/s ~ 216 km/h) en ventanas mayores a 4s
+    // Velocidad implicita por encima del limite operativo (> 45 m/s ~ 162 km/h)
     const velocidadImplicita = distMetros / dtSeg;
-    if (dtSeg > 4 && velocidadImplicita > 60) {
+    if (velocidadImplicita > VELOCIDAD_MAX_MS) {
       return true;
     }
   }
 
-  // Evita marcar FAKE_GPS cuando el tecnico permanece estacionado en un punto
-  void accuracy;
-  void previa;
-  void ahora;
-
-  historialMuestras.push({ lat, lng, accuracy, timestampMs: ahora });
+  const muestraActual: MuestraCoordenadaReciente = {
+    lat,
+    lng,
+    accuracy,
+    timestampMs: ahora,
+  };
+  historialMuestras.push(muestraActual);
   if (historialMuestras.length > 12) historialMuestras.shift();
+  guardarUltimaMuestraPersistida(muestraActual);
   return false;
 };
 
@@ -194,9 +249,7 @@ export const verificarUbicacionSeguraApk = async (
       maximumAge: 0,
     });
 
-    const esMockNativo = Boolean(
-      (pos as unknown as { mockLocations?: boolean }).mockLocations
-    );
+    const esMockNativo = esPosicionSimuladaNativa(pos);
     const lat = Number(pos.coords.latitude.toFixed(7));
     const lng = Number(pos.coords.longitude.toFixed(7));
     const acc = pos.coords.accuracy !== null ? Math.round(pos.coords.accuracy) : null;

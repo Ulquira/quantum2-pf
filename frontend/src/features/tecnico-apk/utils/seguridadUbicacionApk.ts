@@ -7,6 +7,7 @@ export type MotivoBloqueoUbicacion =
   | 'GPS_DESACTIVADO'
   | 'SIN_SENAL'
   | 'FAKE_GPS'
+  | 'ERROR_VERIFICACION'
   | null;
 
 export interface EstadoSeguridadFuenteUbicacion {
@@ -68,11 +69,35 @@ export const obtenerMotivoBloqueoUbicacion = (
   return null;
 };
 
+export const obtenerMotivoPosicionNativa = (pos: {
+  positionAvailable: boolean;
+  isMock?: boolean;
+  latitude?: number;
+  longitude?: number;
+}): MotivoBloqueoUbicacion => {
+  if (pos.positionAvailable === false) return 'SIN_SENAL';
+  if (
+    pos.positionAvailable !== true ||
+    typeof pos.isMock !== 'boolean' ||
+    typeof pos.latitude !== 'number' ||
+    !Number.isFinite(pos.latitude) ||
+    typeof pos.longitude !== 'number' ||
+    !Number.isFinite(pos.longitude)
+  ) {
+    return 'ERROR_VERIFICACION';
+  }
+  return pos.isMock ? 'FAKE_GPS' : null;
+};
+
 export const debeBloquearUsoTecnico = (
   esAndroidApk: boolean,
   ordenActiva: boolean,
   motivo: MotivoBloqueoUbicacion
-): boolean => Boolean(motivo && (esAndroidApk || ordenActiva));
+): boolean => {
+  if (!motivo) return false;
+  if (esAndroidApk && motivo === 'SIN_SENAL') return false;
+  return esAndroidApk || ordenActiva;
+};
 
 export const abrirAjustesUbicacionApk = async (
   motivo: Exclude<MotivoBloqueoUbicacion, null>
@@ -293,7 +318,7 @@ export const verificarUbicacionSeguraApk = async (
     const motivoFuente = obtenerMotivoBloqueoUbicacion({
       permisoConcedido: permisoConcedido && pos.permissionGranted,
       ubicacionActiva: pos.locationEnabled,
-      posicionSimulada: Boolean(pos.isMock),
+      posicionSimulada: pos.isMock === true,
     });
 
     if (motivoFuente) {
@@ -308,14 +333,23 @@ export const verificarUbicacionSeguraApk = async (
       };
     }
 
-    if (
-      !pos.positionAvailable ||
-      typeof pos.latitude !== 'number' ||
-      typeof pos.longitude !== 'number'
-    ) {
+    const motivoPosicionNativa = obtenerMotivoPosicionNativa(pos);
+    if (motivoPosicionNativa) {
       return {
         valida: false,
-        motivo: 'SIN_SENAL',
+        motivo: motivoPosicionNativa,
+        lat: null,
+        lng: null,
+        precision_m: null,
+        velocidad_ms: null,
+        capturado_at: ahoraIso,
+      };
+    }
+
+    if (typeof pos.latitude !== 'number' || typeof pos.longitude !== 'number') {
+      return {
+        valida: false,
+        motivo: 'ERROR_VERIFICACION',
         lat: null,
         lng: null,
         precision_m: null,
@@ -358,7 +392,7 @@ export const verificarUbicacionSeguraApk = async (
       motivo:
         detalle.includes('permission') || detalle.includes('denied')
           ? 'SIN_PERMISO'
-          : 'SIN_SENAL',
+          : 'ERROR_VERIFICACION',
       lat: null,
       lng: null,
       precision_m: null,

@@ -17,6 +17,7 @@ const TITULO_BLOQUEO: Record<Exclude<MotivoBloqueoUbicacion, null>, string> = {
   GPS_DESACTIVADO: 'Ubicación desactivada',
   SIN_SENAL: 'No se pudo verificar la ubicación',
   FAKE_GPS: 'Ubicación simulada detectada',
+  ERROR_VERIFICACION: 'No se pudo verificar el dispositivo',
 };
 
 const CODIGO_BLOQUEO: Record<Exclude<MotivoBloqueoUbicacion, null>, string> = {
@@ -24,6 +25,7 @@ const CODIGO_BLOQUEO: Record<Exclude<MotivoBloqueoUbicacion, null>, string> = {
   GPS_DESACTIVADO: 'GPS-OFF-02',
   SIN_SENAL: 'GPS-SIGNAL-04',
   FAKE_GPS: 'GPS-MOCK-03',
+  ERROR_VERIFICACION: 'GPS-VERIFY-05',
 };
 
 export const BloqueoUbicacionModal: React.FC<Props> = ({
@@ -67,7 +69,9 @@ export const BloqueoUbicacionModal: React.FC<Props> = ({
                     ? 'Concede el permiso de ubicación para continuar.'
                     : motivo === 'GPS_DESACTIVADO'
                       ? 'Activa la ubicación del dispositivo para continuar.'
-                      : 'Comprueba la señal y vuelve a intentarlo.'}
+                      : motivo === 'SIN_SENAL'
+                        ? 'No se obtuvo una posición actual. Vuelve a intentarlo cuando tengas señal.'
+                        : 'No se pudo completar la comprobación de ubicación. Reintenta o revisa los permisos.'}
             </p>
           </div>
 

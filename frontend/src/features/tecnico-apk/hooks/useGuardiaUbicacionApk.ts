@@ -7,7 +7,7 @@ const INTERVALO_CHEQUEO_MS = 15_000;
 
 export const useGuardiaUbicacionApk = () => {
   const [motivoBloqueo, setMotivoBloqueo] =
-    useState<MotivoBloqueoUbicacion>('SIN_SENAL');
+    useState<MotivoBloqueoUbicacion>('ERROR_VERIFICACION');
   const [verificando, setVerificando] = useState(true);
   const verificacionEnCurso = useRef(false);
 
@@ -27,7 +27,7 @@ export const useGuardiaUbicacionApk = () => {
         return true;
       } catch (error) {
         console.error('[APK Ubicacion] No se pudo verificar el dispositivo:', error);
-        setMotivoBloqueo('SIN_SENAL');
+        setMotivoBloqueo('ERROR_VERIFICACION');
         return false;
       } finally {
         verificacionEnCurso.current = false;

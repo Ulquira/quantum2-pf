@@ -33,7 +33,7 @@ interface MuestraCoordenadaReciente {
   timestampMs: number;
 }
 
-interface ResultadoUbicacionNativa {
+export interface ResultadoUbicacionNativa {
   locationEnabled: boolean;
   permissionGranted: boolean;
   positionAvailable: boolean;
@@ -46,6 +46,7 @@ interface ResultadoUbicacionNativa {
 }
 
 interface PluginSeguridadUbicacion {
+  getQuickSecurityState(): Promise<ResultadoUbicacionNativa>;
   getCurrentLocation(): Promise<ResultadoUbicacionNativa>;
   openSettings(options: { appSettings: boolean }): Promise<void>;
 }
@@ -87,6 +88,111 @@ export const obtenerMotivoPosicionNativa = (pos: {
     return 'ERROR_VERIFICACION';
   }
   return pos.isMock ? 'FAKE_GPS' : null;
+};
+
+export const evaluarEstadoRapidoNativo = (
+  permisoCapacitorConcedido: boolean,
+  pos: ResultadoUbicacionNativa
+): MotivoBloqueoUbicacion => {
+  if (
+    !pos ||
+    typeof pos !== 'object' ||
+    typeof pos.permissionGranted !== 'boolean' ||
+    typeof pos.locationEnabled !== 'boolean'
+  ) {
+    return 'ERROR_VERIFICACION';
+  }
+
+  const motivoFuente = obtenerMotivoBloqueoUbicacion({
+    permisoConcedido: permisoCapacitorConcedido && pos.permissionGranted,
+    ubicacionActiva: pos.locationEnabled,
+    posicionSimulada: pos.isMock === true,
+  });
+  if (motivoFuente) return motivoFuente;
+
+  const motivoPosicion = obtenerMotivoPosicionNativa(pos);
+  if (motivoPosicion) return motivoPosicion;
+
+  if (
+    typeof pos.latitude !== 'number' ||
+    typeof pos.longitude !== 'number' ||
+    Math.abs(pos.latitude) > 90 ||
+    Math.abs(pos.longitude) > 180 ||
+    (pos.latitude === 0 && pos.longitude === 0)
+  ) {
+    return 'FAKE_GPS';
+  }
+
+  return null;
+};
+
+export const resolverTransicionFaseRapida = (
+  motivoPrevio: MotivoBloqueoUbicacion,
+  motivoRapido: MotivoBloqueoUbicacion
+): { siguienteMotivo: MotivoBloqueoUbicacion; requiereFaseCompleta: boolean } => {
+  if (motivoRapido && motivoRapido !== 'SIN_SENAL') {
+    return {
+      siguienteMotivo: motivoRapido,
+      requiereFaseCompleta: false,
+    };
+  }
+
+  if (motivoPrevio === 'FAKE_GPS' || motivoPrevio === 'ERROR_VERIFICACION') {
+    return {
+      siguienteMotivo: motivoPrevio,
+      requiereFaseCompleta: true,
+    };
+  }
+
+  return {
+    siguienteMotivo: motivoRapido,
+    requiereFaseCompleta: true,
+  };
+};
+
+export const verificarEstadoRapidoUbicacionApk = async (
+  solicitarSiFalta = false
+): Promise<{ aplicable: boolean; motivo: MotivoBloqueoUbicacion }> => {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') {
+    return { aplicable: false, motivo: null };
+  }
+
+  try {
+    const permisoActual = await Geolocation.checkPermissions();
+    let permisoConcedido =
+      permisoActual.location === 'granted' || permisoActual.coarseLocation === 'granted';
+
+    if (!permisoConcedido) {
+      if (!solicitarSiFalta) {
+        return { aplicable: true, motivo: 'SIN_PERMISO' };
+      }
+      const permisoSolicitado = await Geolocation.requestPermissions({
+        permissions: ['location', 'coarseLocation'],
+      });
+      permisoConcedido =
+        permisoSolicitado.location === 'granted' ||
+        permisoSolicitado.coarseLocation === 'granted';
+      if (!permisoConcedido) {
+        return { aplicable: true, motivo: 'SIN_PERMISO' };
+      }
+    }
+
+    const pos = await UbicacionNativa.getQuickSecurityState();
+    return {
+      aplicable: true,
+      motivo: evaluarEstadoRapidoNativo(permisoConcedido, pos),
+    };
+  } catch (error) {
+    const detalle =
+      error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
+    return {
+      aplicable: true,
+      motivo:
+        detalle.includes('permission') || detalle.includes('denied')
+          ? 'SIN_PERMISO'
+          : 'ERROR_VERIFICACION',
+    };
+  }
 };
 
 export const debeBloquearUsoTecnico = (
@@ -315,6 +421,22 @@ export const verificarUbicacionSeguraApk = async (
     }
 
     const pos = await UbicacionNativa.getCurrentLocation();
+    if (
+      !pos ||
+      typeof pos !== 'object' ||
+      typeof pos.permissionGranted !== 'boolean' ||
+      typeof pos.locationEnabled !== 'boolean'
+    ) {
+      return {
+        valida: false,
+        motivo: 'ERROR_VERIFICACION',
+        lat: null,
+        lng: null,
+        precision_m: null,
+        velocidad_ms: null,
+        capturado_at: ahoraIso,
+      };
+    }
     const motivoFuente = obtenerMotivoBloqueoUbicacion({
       permisoConcedido: permisoConcedido && pos.permissionGranted,
       ubicacionActiva: pos.locationEnabled,

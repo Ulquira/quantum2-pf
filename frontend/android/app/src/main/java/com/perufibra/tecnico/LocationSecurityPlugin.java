@@ -11,6 +11,7 @@ import android.os.Build;
 import android.os.CancellationSignal;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.provider.Settings;
 import android.content.pm.PackageManager;
 
@@ -26,7 +27,62 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 @CapacitorPlugin(name = "LocationSecurity")
 public class LocationSecurityPlugin extends Plugin {
-    private static final long LOCATION_TIMEOUT_MS = 12000;
+    private static final long LOCATION_TIMEOUT_MS = 8000;
+    private static final long MAX_RECENT_LOCATION_AGE_NS = 15_000_000_000L;
+
+    @PluginMethod
+    public void getQuickSecurityState(PluginCall call) {
+        LocationManager locationManager =
+            (LocationManager) getContext().getSystemService(Context.LOCATION_SERVICE);
+        if (locationManager == null) {
+            resolveUnavailable(call, false, false);
+            return;
+        }
+
+        boolean hasPermission = hasLocationPermission();
+        if (!hasPermission) {
+            resolveUnavailable(call, isLocationEnabled(locationManager), false);
+            return;
+        }
+
+        boolean locationEnabled = isLocationEnabled(locationManager);
+        if (!locationEnabled) {
+            resolveUnavailable(call, false, true);
+            return;
+        }
+
+        try {
+            String[] providers = new String[] {
+                LocationManager.GPS_PROVIDER,
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER
+            };
+            Location newestRecent = null;
+
+            for (String provider : providers) {
+                Location candidate = locationManager.getLastKnownLocation(provider);
+                if (candidate == null || !isRecentLocation(candidate)) continue;
+                if (isLocationMock(candidate)) {
+                    resolveLocation(call, candidate);
+                    return;
+                }
+                if (
+                    newestRecent == null
+                        || candidate.getElapsedRealtimeNanos() > newestRecent.getElapsedRealtimeNanos()
+                ) {
+                    newestRecent = candidate;
+                }
+            }
+
+            if (newestRecent != null) {
+                resolveLocation(call, newestRecent);
+            } else {
+                resolveUnavailable(call, true, true);
+            }
+        } catch (SecurityException error) {
+            resolveUnavailable(call, true, false);
+        }
+    }
 
     @PluginMethod
     public void getCurrentLocation(PluginCall call) {
@@ -37,13 +93,7 @@ public class LocationSecurityPlugin extends Plugin {
             return;
         }
 
-        boolean hasPermission =
-            ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_FINE_LOCATION)
-                == PackageManager.PERMISSION_GRANTED
-                || ContextCompat.checkSelfPermission(
-                    getContext(),
-                    Manifest.permission.ACCESS_COARSE_LOCATION
-                ) == PackageManager.PERMISSION_GRANTED;
+        boolean hasPermission = hasLocationPermission();
 
         if (!hasPermission) {
             resolveUnavailable(call, isLocationEnabled(locationManager), false);
@@ -155,6 +205,30 @@ public class LocationSecurityPlugin extends Plugin {
         call.resolve();
     }
 
+    private boolean hasLocationPermission() {
+        return ContextCompat.checkSelfPermission(getContext(), Manifest.permission.ACCESS_FINE_LOCATION)
+                == PackageManager.PERMISSION_GRANTED
+            || ContextCompat.checkSelfPermission(
+                getContext(),
+                Manifest.permission.ACCESS_COARSE_LOCATION
+            ) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    private boolean isLocationMock(Location location) {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            ? location.isMock()
+            : location.isFromMockProvider();
+    }
+
+    private boolean isRecentLocation(Location location) {
+        long locElapsedNs = location.getElapsedRealtimeNanos();
+        long nowElapsedNs = SystemClock.elapsedRealtimeNanos();
+        if (locElapsedNs <= 0 || nowElapsedNs < locElapsedNs) {
+            return false;
+        }
+        return (nowElapsedNs - locElapsedNs) <= MAX_RECENT_LOCATION_AGE_NS;
+    }
+
     private boolean isLocationEnabled(LocationManager locationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             return locationManager.isLocationEnabled();
@@ -177,12 +251,7 @@ public class LocationSecurityPlugin extends Plugin {
         JSObject result = new JSObject();
         result.put("locationEnabled", true);
         result.put("permissionGranted", true);
-        result.put(
-            "isMock",
-            Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                ? location.isMock()
-                : location.isFromMockProvider()
-        );
+        result.put("isMock", isLocationMock(location));
         result.put("latitude", location.getLatitude());
         result.put("longitude", location.getLongitude());
         if (location.hasAccuracy()) result.put("accuracy", location.getAccuracy());

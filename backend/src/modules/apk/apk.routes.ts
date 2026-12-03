@@ -1,3 +1,4 @@
+import { enviarPushATokens } from '../../services/pushNotificationService';
 import { Router } from 'express';
 import type { ResultSetHeader } from 'mysql2';
 import { dbPool } from '../../config/db';
@@ -370,6 +371,63 @@ apkRouter.post('/push/registrar-token', async (req, res) => {
   const idUser = String(req.usuarioAuth?.sub || req.body?.id_user || '').trim();
   const fcmToken = String(req.body?.fcm_token || '').trim();
   const plataforma = String(req.body?.plataforma || 'android').trim().slice(0, 24);
+
+// Etiqueta: Disparo de notificacion push a los dispositivos registrados de un usuario y depuracion de tokens
+apkRouter.post('/push/enviar', async (req, res) => {
+  const idUserDestino = String(req.body?.id_user || req.usuarioAuth?.sub || '').trim();
+  const titulo = String(req.body?.titulo || 'PeruFibra Operaciones').trim();
+  const cuerpo = String(req.body?.cuerpo || '').trim();
+  const dataExtra =
+    req.body?.data && typeof req.body.data === 'object'
+      ? Object.fromEntries(
+          Object.entries(req.body.data as Record<string, unknown>).map(([k, v]) => [
+            k,
+            String(v ?? ''),
+          ])
+        )
+      : {};
+
+  if (!idUserDestino || !cuerpo) {
+    return res.status(400).json({ error: 'id_user y cuerpo son obligatorios' });
+  }
+
+  try {
+    const [filas] = await dbPool.query(
+      'SELECT fcm_token FROM dev_USER_PUSH_TOKENS WHERE id_user = ?',
+      [idUserDestino]
+    );
+
+    const listaFilas = Array.isArray(filas)
+      ? (filas as Array<{ fcm_token?: unknown }>)
+      : [];
+    const tokens = listaFilas.map((f) => String(f.fcm_token || '')).filter(Boolean);
+
+    if (tokens.length === 0) {
+      return res.status(404).json({
+        ok: false,
+        error: 'El usuario aún no tiene dispositivos registrados para Push',
+      });
+    }
+
+    const resultado = await enviarPushATokens(tokens, {
+      titulo,
+      cuerpo,
+      data: dataExtra,
+    });
+
+    if (resultado.tokensInvalidos.length > 0) {
+      const placeholders = resultado.tokensInvalidos.map(() => '?').join(', ');
+      await dbPool.query(
+        `DELETE FROM dev_USER_PUSH_TOKENS WHERE id_user = ? AND fcm_token IN (${placeholders})`,
+        [idUserDestino, ...resultado.tokensInvalidos]
+      );
+    }
+
+    res.json({ ok: true, ...resultado });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
 
   if (!idUser || !fcmToken) {
     return res.status(400).json({ error: 'id_user y fcm_token son obligatorios' });

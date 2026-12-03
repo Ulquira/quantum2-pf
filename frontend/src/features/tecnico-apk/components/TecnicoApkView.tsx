@@ -1,5 +1,6 @@
 // Etiqueta: Bandeja movil del Tecnico con monitoreo continuo de jornada, cabecera compacta y menu retraible
 import React, { useEffect, useMemo, useState } from 'react';
+import { Capacitor } from '@capacitor/core';
 import { useQuery } from '@tanstack/react-query';
 import {
   Menu,
@@ -19,7 +20,12 @@ import type { CatalogoEstado } from '../../configuracion/types/configuracion.typ
 import { esOrdenCerrada } from '../../operaciones/utils/operacionJson';
 import { OrdenEjecucionApk } from './OrdenEjecucionApk';
 import { BloqueoUbicacionModal } from './BloqueoUbicacionModal';
-import { useGuardiaUbicacionApk } from '../hooks/useGuardiaUbicacionApk';import {
+import { useGuardiaUbicacionApk } from '../hooks/useGuardiaUbicacionApk';
+import {
+  abrirAjustesUbicacionApk,
+  debeBloquearUsoTecnico,
+} from '../utils/seguridadUbicacionApk';
+import {
   EstadisticasDiaApkView,
   type FiltroPeriodoStats,
 } from './EstadisticasDiaApkView';
@@ -202,21 +208,32 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
     ? 'En jornada · GPS activo'
     : 'Fuera de servicio';
 
-  // Activa guardia estricta solo cuando el tecnico abre una orden en ejecucion
   const {
     motivoBloqueo,
     verificando: verificandoUbicacion,
     validarUbicacion,
-  } = useGuardiaUbicacionApk(Boolean(ordenActivaId));
+  } = useGuardiaUbicacionApk();
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-neutral-900 flex flex-col max-w-lg mx-auto relative">
-      {ordenActivaId && motivoBloqueo && (
+      {debeBloquearUsoTecnico(
+        Capacitor.isNativePlatform() && Capacitor.getPlatform() === 'android',
+        Boolean(ordenActivaId),
+        motivoBloqueo
+      ) && motivoBloqueo && (
         <BloqueoUbicacionModal
           motivo={motivoBloqueo}
           verificando={verificandoUbicacion}
           onReintentar={() => {
             void validarUbicacion(true);
+          }}
+          onAbrirAjustes={() => {
+            void abrirAjustesUbicacionApk(motivoBloqueo).catch((error) =>
+              console.error('[APK Ubicacion] No se pudieron abrir los ajustes:', error)
+            );
+          }}
+          onLogout={() => {
+            void manejarLogout();
           }}
         />
       )}

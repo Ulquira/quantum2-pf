@@ -1,12 +1,19 @@
 // Etiqueta: Verificacion estricta de ubicacion activa y deteccion anti-Fake GPS para la APK
-import { Capacitor } from '@capacitor/core';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import { Geolocation } from '@capacitor/geolocation';
 
 export type MotivoBloqueoUbicacion =
   | 'SIN_PERMISO'
   | 'GPS_DESACTIVADO'
+  | 'SIN_SENAL'
   | 'FAKE_GPS'
   | null;
+
+export interface EstadoSeguridadFuenteUbicacion {
+  permisoConcedido: boolean;
+  ubicacionActiva: boolean;
+  posicionSimulada: boolean;
+}
 
 export interface ResultadoVerificacionUbicacion {
   valida: boolean;
@@ -25,6 +32,25 @@ interface MuestraCoordenadaReciente {
   timestampMs: number;
 }
 
+interface ResultadoUbicacionNativa {
+  locationEnabled: boolean;
+  permissionGranted: boolean;
+  positionAvailable: boolean;
+  isMock?: boolean;
+  latitude?: number;
+  longitude?: number;
+  accuracy?: number | null;
+  speed?: number | null;
+  timestamp?: number;
+}
+
+interface PluginSeguridadUbicacion {
+  getCurrentLocation(): Promise<ResultadoUbicacionNativa>;
+  openSettings(options: { appSettings: boolean }): Promise<void>;
+}
+
+const UbicacionNativa = registerPlugin<PluginSeguridadUbicacion>('LocationSecurity');
+
 const STORAGE_ULTIMA_MUESTRA_KEY = 'pf_apk_ultima_muestra_gps';
 const VENTANA_SALTO_RAPIDO_SEG = 15;
 const DISTANCIA_SALTO_RAPIDO_M = 400;
@@ -32,6 +58,28 @@ const VELOCIDAD_MAX_MS = 45;
 const VENTANA_MAX_COMPARACION_MS = 10 * 60 * 1000;
 
 const historialMuestras: MuestraCoordenadaReciente[] = [];
+
+export const obtenerMotivoBloqueoUbicacion = (
+  estado: EstadoSeguridadFuenteUbicacion
+): MotivoBloqueoUbicacion => {
+  if (!estado.permisoConcedido) return 'SIN_PERMISO';
+  if (!estado.ubicacionActiva) return 'GPS_DESACTIVADO';
+  if (estado.posicionSimulada) return 'FAKE_GPS';
+  return null;
+};
+
+export const debeBloquearUsoTecnico = (
+  esAndroidApk: boolean,
+  ordenActiva: boolean,
+  motivo: MotivoBloqueoUbicacion
+): boolean => Boolean(motivo && (esAndroidApk || ordenActiva));
+
+export const abrirAjustesUbicacionApk = async (
+  motivo: Exclude<MotivoBloqueoUbicacion, null>
+): Promise<void> => {
+  if (!Capacitor.isNativePlatform() || Capacitor.getPlatform() !== 'android') return;
+  await UbicacionNativa.openSettings({ appSettings: motivo === 'SIN_PERMISO' });
+};
 
 const leerUltimaMuestraPersistida = (): MuestraCoordenadaReciente | null => {
   try {
@@ -84,12 +132,6 @@ const calcularDistanciaHaversineM = (
       Math.cos((lat2 * Math.PI) / 180) *
       Math.sin(dLng / 2) ** 2;
   return 2 * rM * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-};
-
-const esPosicionSimuladaNativa = (pos: unknown): boolean => {
-  if (!pos || typeof pos !== 'object') return false;
-  const obj = pos as Record<string, unknown>;
-  return Boolean(obj.mockLocations || obj.isMock || obj.mock);
 };
 
 // Etiqueta: Heuristica anti-Fake GPS para saltos bruscos, velocidades irreales y flags de simulacion
@@ -145,7 +187,7 @@ const detectarAnomaliaCoordenada = (
   return false;
 };
 
-// Etiqueta: Evalua permiso, servicio GPS activo y bandera mock en Android/Capacitor y Web
+// Etiqueta: Evalua permisos, estado de ubicacion, ubicaciones simuladas y anomalias de movimiento
 export const verificarUbicacionSeguraApk = async (
   solicitarSiFalta = true
 ): Promise<ResultadoVerificacionUbicacion> => {
@@ -212,10 +254,11 @@ export const verificarUbicacionSeguraApk = async (
   }
 
   try {
-    let perm = await Geolocation.checkPermissions();
-    const concedido = perm.location === 'granted' || perm.coarseLocation === 'granted';
+    const permisoActual = await Geolocation.checkPermissions();
+    let permisoConcedido =
+      permisoActual.location === 'granted' || permisoActual.coarseLocation === 'granted';
 
-    if (!concedido) {
+    if (!permisoConcedido) {
       if (!solicitarSiFalta) {
         return {
           valida: false,
@@ -227,10 +270,13 @@ export const verificarUbicacionSeguraApk = async (
           capturado_at: ahoraIso,
         };
       }
-      perm = await Geolocation.requestPermissions({
+      const permisoSolicitado = await Geolocation.requestPermissions({
         permissions: ['location', 'coarseLocation'],
       });
-      if (perm.location !== 'granted' && perm.coarseLocation !== 'granted') {
+      permisoConcedido =
+        permisoSolicitado.location === 'granted' ||
+        permisoSolicitado.coarseLocation === 'granted';
+      if (!permisoConcedido) {
         return {
           valida: false,
           motivo: 'SIN_PERMISO',
@@ -243,19 +289,47 @@ export const verificarUbicacionSeguraApk = async (
       }
     }
 
-    const pos = await Geolocation.getCurrentPosition({
-      enableHighAccuracy: true,
-      timeout: 10000,
-      maximumAge: 0,
+    const pos = await UbicacionNativa.getCurrentLocation();
+    const motivoFuente = obtenerMotivoBloqueoUbicacion({
+      permisoConcedido: permisoConcedido && pos.permissionGranted,
+      ubicacionActiva: pos.locationEnabled,
+      posicionSimulada: Boolean(pos.isMock),
     });
 
-    const esMockNativo = esPosicionSimuladaNativa(pos);
-    const lat = Number(pos.coords.latitude.toFixed(7));
-    const lng = Number(pos.coords.longitude.toFixed(7));
-    const acc = pos.coords.accuracy !== null ? Math.round(pos.coords.accuracy) : null;
-    const spd = pos.coords.speed ?? null;
+    if (motivoFuente) {
+      return {
+        valida: false,
+        motivo: motivoFuente,
+        lat: null,
+        lng: null,
+        precision_m: null,
+        velocidad_ms: null,
+        capturado_at: ahoraIso,
+      };
+    }
 
-    if (esMockNativo || detectarAnomaliaCoordenada(lat, lng, acc, spd)) {
+    if (
+      !pos.positionAvailable ||
+      typeof pos.latitude !== 'number' ||
+      typeof pos.longitude !== 'number'
+    ) {
+      return {
+        valida: false,
+        motivo: 'SIN_SENAL',
+        lat: null,
+        lng: null,
+        precision_m: null,
+        velocidad_ms: null,
+        capturado_at: ahoraIso,
+      };
+    }
+
+    const lat = Number(pos.latitude.toFixed(7));
+    const lng = Number(pos.longitude.toFixed(7));
+    const acc = typeof pos.accuracy === 'number' ? Math.round(pos.accuracy) : null;
+    const spd = typeof pos.speed === 'number' ? pos.speed : null;
+
+    if (detectarAnomaliaCoordenada(lat, lng, acc, spd)) {
       return {
         valida: false,
         motivo: 'FAKE_GPS',
@@ -276,12 +350,15 @@ export const verificarUbicacionSeguraApk = async (
       velocidad_ms: spd,
       capturado_at: new Date(pos.timestamp || Date.now()).toISOString(),
     };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message.toLowerCase() : String(err).toLowerCase();
-    const sinPermiso = msg.includes('denied') || msg.includes('permission');
+  } catch (error) {
+    const detalle =
+      error instanceof Error ? error.message.toLowerCase() : String(error).toLowerCase();
     return {
       valida: false,
-      motivo: sinPermiso ? 'SIN_PERMISO' : 'GPS_DESACTIVADO',
+      motivo:
+        detalle.includes('permission') || detalle.includes('denied')
+          ? 'SIN_PERMISO'
+          : 'SIN_SENAL',
       lat: null,
       lng: null,
       precision_m: null,

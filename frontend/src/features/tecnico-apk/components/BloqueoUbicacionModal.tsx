@@ -1,6 +1,6 @@
 // Etiqueta: Bloqueo operativo cuando la ubicacion esta desactivada, sin permiso o con Fake GPS
 import React from 'react';
-import { ShieldAlert, LocateOff, RefreshCw } from 'lucide-react';
+import { ShieldAlert, LocateOff, RefreshCw, Settings, LogOut } from 'lucide-react';
 import { PeruFibraLogo } from '../../../components/brand/PeruFibraLogo';
 import type { MotivoBloqueoUbicacion } from '../utils/seguridadUbicacionApk';
 
@@ -8,17 +8,21 @@ interface Props {
   motivo: Exclude<MotivoBloqueoUbicacion, null>;
   verificando: boolean;
   onReintentar: () => void;
+  onAbrirAjustes: () => void;
+  onLogout: () => void;
 }
 
 const TITULO_BLOQUEO: Record<Exclude<MotivoBloqueoUbicacion, null>, string> = {
   SIN_PERMISO: 'Permiso de ubicación requerido',
   GPS_DESACTIVADO: 'Ubicación desactivada',
+  SIN_SENAL: 'No se pudo verificar la ubicación',
   FAKE_GPS: 'Ubicación simulada detectada',
 };
 
 const CODIGO_BLOQUEO: Record<Exclude<MotivoBloqueoUbicacion, null>, string> = {
   SIN_PERMISO: 'GPS-PERM-01',
   GPS_DESACTIVADO: 'GPS-OFF-02',
+  SIN_SENAL: 'GPS-SIGNAL-04',
   FAKE_GPS: 'GPS-MOCK-03',
 };
 
@@ -26,6 +30,8 @@ export const BloqueoUbicacionModal: React.FC<Props> = ({
   motivo,
   verificando,
   onReintentar,
+  onAbrirAjustes,
+  onLogout,
 }) => {
   return (
     <div className="fixed inset-0 z-50 bg-[#0F1117]/95 backdrop-blur-xs flex items-center justify-center p-5 text-white">
@@ -47,9 +53,22 @@ export const BloqueoUbicacionModal: React.FC<Props> = ({
 
           <div className="space-y-1">
             <span className="inline-block font-mono text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-pf-red/10 text-pf-red">
-              {CODIGO_BLOQUEO[motivo]}
+              {verificando ? 'GPS-CHECK-00' : CODIGO_BLOQUEO[motivo]}
             </span>
-            <h2 className="text-lg font-bold text-slate-900">{TITULO_BLOQUEO[motivo]}</h2>
+            <h2 className="text-lg font-bold text-slate-900">
+              {verificando ? 'Verificando ubicación...' : TITULO_BLOQUEO[motivo]}
+            </h2>
+            <p className="text-xs text-slate-500">
+              {verificando
+                ? 'Espera mientras comprobamos el permiso y la ubicación del dispositivo.'
+                : motivo === 'FAKE_GPS'
+                  ? 'Desactiva la ubicación simulada y vuelve a verificar.'
+                  : motivo === 'SIN_PERMISO'
+                    ? 'Concede el permiso de ubicación para continuar.'
+                    : motivo === 'GPS_DESACTIVADO'
+                      ? 'Activa la ubicación del dispositivo para continuar.'
+                      : 'Comprueba la señal y vuelve a intentarlo.'}
+            </p>
           </div>
 
           <button
@@ -60,6 +79,23 @@ export const BloqueoUbicacionModal: React.FC<Props> = ({
           >
             <RefreshCw className={`w-4 h-4 ${verificando ? 'animate-spin' : ''}`} />
             <span>{verificando ? 'Verificando...' : 'Verificar ubicación'}</span>
+          </button>
+          <button
+            type="button"
+            disabled={verificando}
+            onClick={onAbrirAjustes}
+            className="w-full py-2.5 px-4 rounded-xl text-xs font-bold inline-flex items-center justify-center gap-2 border border-slate-200 text-slate-700 hover:bg-slate-50 cursor-pointer disabled:opacity-50"
+          >
+            <Settings className="w-4 h-4" />
+            <span>{motivo === 'SIN_PERMISO' ? 'Abrir permisos de la app' : 'Abrir ajustes de ubicación'}</span>
+          </button>
+          <button
+            type="button"
+            onClick={onLogout}
+            className="w-full py-2 px-4 rounded-xl text-xs font-semibold inline-flex items-center justify-center gap-2 text-slate-500 hover:bg-slate-50 cursor-pointer"
+          >
+            <LogOut className="w-4 h-4" />
+            <span>Cerrar sesión</span>
           </button>
         </div>
       </div>

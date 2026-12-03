@@ -1,21 +1,21 @@
 // Etiqueta: Hook de vigilancia continua de ubicacion y anti-Fake GPS para la APK del tecnico
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { verificarUbicacionSeguraApk } from '../utils/seguridadUbicacionApk';
 import type { MotivoBloqueoUbicacion } from '../utils/seguridadUbicacionApk';
 
-const INTERVALO_CHEQUEO_MS = 90_000;
+const INTERVALO_CHEQUEO_MS = 15_000;
 
-export const useGuardiaUbicacionApk = (activo = false) => {
-  const [motivoBloqueo, setMotivoBloqueo] = useState<MotivoBloqueoUbicacion>(null);
-  const [verificando, setVerificando] = useState(false);
+export const useGuardiaUbicacionApk = () => {
+  const [motivoBloqueo, setMotivoBloqueo] =
+    useState<MotivoBloqueoUbicacion>('SIN_SENAL');
+  const [verificando, setVerificando] = useState(true);
+  const verificacionEnCurso = useRef(false);
 
   const validarUbicacion = useCallback(
     async (solicitarSiFalta = false) => {
-      if (!activo) {
-        setMotivoBloqueo(null);
-        return true;
-      }
+      if (verificacionEnCurso.current) return false;
 
+      verificacionEnCurso.current = true;
       setVerificando(true);
       try {
         const res = await verificarUbicacionSeguraApk(solicitarSiFalta);
@@ -25,31 +25,34 @@ export const useGuardiaUbicacionApk = (activo = false) => {
         }
         setMotivoBloqueo(null);
         return true;
+      } catch (error) {
+        console.error('[APK Ubicacion] No se pudo verificar el dispositivo:', error);
+        setMotivoBloqueo('SIN_SENAL');
+        return false;
       } finally {
+        verificacionEnCurso.current = false;
         setVerificando(false);
       }
     },
-    [activo]
+    []
   );
 
   useEffect(() => {
-    if (!activo) {
-      setMotivoBloqueo(null);
-      return;
-    }
-
     void validarUbicacion(false);
 
-    const intervalo = window.setInterval(() => {
-      if (document.visibilityState === 'visible') {
-        void validarUbicacion(false);
-      }
-    }, INTERVALO_CHEQUEO_MS);
+    const validarAlVolver = () => {
+      if (document.visibilityState === 'visible') void validarUbicacion(false);
+    };
+    const intervalo = window.setInterval(validarAlVolver, INTERVALO_CHEQUEO_MS);
+    document.addEventListener('visibilitychange', validarAlVolver);
+    window.addEventListener('focus', validarAlVolver);
 
     return () => {
       window.clearInterval(intervalo);
+      document.removeEventListener('visibilitychange', validarAlVolver);
+      window.removeEventListener('focus', validarAlVolver);
     };
-  }, [activo, validarUbicacion]);
+  }, [validarUbicacion]);
 
   return {
     motivoBloqueo,

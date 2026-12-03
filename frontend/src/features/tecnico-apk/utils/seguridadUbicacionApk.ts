@@ -80,19 +80,10 @@ const detectarAnomaliaCoordenada = (
     }
   }
 
-  // Detecta si se repiten exactamente las mismas coordenadas y accuracy en 4+ muestras consecutivas
-  if (historialMuestras.length >= 3) {
-    const ultimas3 = historialMuestras.slice(-3);
-    const todasIguales =
-      ultimas3.every(
-        (m) => m.lat === lat && m.lng === lng && m.accuracy === accuracy
-      ) &&
-      previa !== undefined &&
-      ahora - previa.timestampMs >= 25_000;
-    if (todasIguales) {
-      return true;
-    }
-  }
+  // Evita marcar FAKE_GPS cuando el tecnico permanece estacionado en un punto
+  void accuracy;
+  void previa;
+  void ahora;
 
   historialMuestras.push({ lat, lng, accuracy, timestampMs: ahora });
   if (historialMuestras.length > 12) historialMuestras.shift();

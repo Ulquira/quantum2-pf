@@ -3,9 +3,9 @@ import { useCallback, useEffect, useState } from 'react';
 import { verificarUbicacionSeguraApk } from '../utils/seguridadUbicacionApk';
 import type { MotivoBloqueoUbicacion } from '../utils/seguridadUbicacionApk';
 
-const INTERVALO_CHEQUEO_MS = 12_000;
+const INTERVALO_CHEQUEO_MS = 90_000;
 
-export const useGuardiaUbicacionApk = (activo = true) => {
+export const useGuardiaUbicacionApk = (activo = false) => {
   const [motivoBloqueo, setMotivoBloqueo] = useState<MotivoBloqueoUbicacion>(null);
   const [verificando, setVerificando] = useState(false);
 
@@ -38,35 +38,15 @@ export const useGuardiaUbicacionApk = (activo = true) => {
       return;
     }
 
-    let montado = true;
+    void validarUbicacion(false);
 
-    void validarUbicacion(false).then((ok) => {
-      if (montado && !ok) {
-        void validarUbicacion(true);
-      }
-    });
-
-    const alVolverPantalla = () => {
+    const intervalo = window.setInterval(() => {
       if (document.visibilityState === 'visible') {
         void validarUbicacion(false);
       }
-    };
-
-    const alGanarFoco = () => {
-      void validarUbicacion(false);
-    };
-
-    document.addEventListener('visibilitychange', alVolverPantalla);
-    window.addEventListener('focus', alGanarFoco);
-
-    const intervalo = window.setInterval(() => {
-      void validarUbicacion(false);
     }, INTERVALO_CHEQUEO_MS);
 
     return () => {
-      montado = false;
-      document.removeEventListener('visibilitychange', alVolverPantalla);
-      window.removeEventListener('focus', alGanarFoco);
       window.clearInterval(intervalo);
     };
   }, [activo, validarUbicacion]);

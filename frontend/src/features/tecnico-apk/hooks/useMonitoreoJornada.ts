@@ -21,8 +21,6 @@ const INTERVALO_VALIDACION_GESTOR_MS = 60_000;
 const RADIO_QUIETUD_M = 20;
 const UMBRAL_TIEMPO_QUIETUD_MS = 120_000;
 const MAX_PRECISION_ACEPTABLE_M = 100;
-const HORA_INICIO_JORNADA = 6;
-const HORA_CORTE_JORNADA = 20;
 
 interface RespuestaJornadaExtendida {
   en_jornada: boolean;
@@ -39,16 +37,10 @@ interface Params {
   tieneOrdenesActivas?: boolean;
 }
 
-const estaEnHorarioLaboral = (): boolean => {
-  const hora = new Date().getHours();
-  return hora >= HORA_INICIO_JORNADA && hora < HORA_CORTE_JORNADA;
-};
-
 export const useMonitoreoJornada = ({
   idUser,
   idOperacionActiva,
   estadoOperativo,
-  tieneOrdenesActivas = false,
 }: Params) => {
   const [enJornada, setEnJornada] = useState(false);
   const [jornada, setJornada] = useState<JornadaActivaApk | null>(null);
@@ -59,12 +51,12 @@ export const useMonitoreoJornada = ({
 
   const ultimaCoordRef = useRef<CoordenadaGps | null>(null);
   const sinMovimientoDesdeRef = useRef<number>(Date.now());
-  const contextoOrdenRef = useRef({ idOperacionActiva, estadoOperativo, tieneOrdenesActivas });
+  const contextoOrdenRef = useRef({ idOperacionActiva, estadoOperativo });
   const jornadaRef = useRef<JornadaActivaApk | null>(null);
 
   useEffect(() => {
-    contextoOrdenRef.current = { idOperacionActiva, estadoOperativo, tieneOrdenesActivas };
-  }, [idOperacionActiva, estadoOperativo, tieneOrdenesActivas]);
+    contextoOrdenRef.current = { idOperacionActiva, estadoOperativo };
+  }, [idOperacionActiva, estadoOperativo]);
 
   useEffect(() => {
     jornadaRef.current = jornada;
@@ -157,60 +149,44 @@ export const useMonitoreoJornada = ({
     [enJornada, idUser]
   );
 
-  // Etiqueta: Sincroniza con backend para auto-activar o acatar apagado de gestion interna
+  // Etiqueta: Sincroniza estado de jornada desde backend sin depender de ordenes activas
   const sincronizarEstadoJornada = useCallback(async () => {
     try {
       const res = (await consultarJornadaActiva(idUser)) as RespuestaJornadaExtendida;
       const bloqueadoGestor = Boolean(res.apagado_por_gestor);
       setApagadoPorGestor(bloqueadoGestor);
 
-      if (bloqueadoGestor) {
+      if (bloqueadoGestor || !res.en_jornada) {
         setEnJornada(false);
         setJornada(null);
         setEstadoGps('APAGADO');
         return;
       }
 
-      if (res.en_jornada) {
-        setEnJornada(true);
-        setJornada(res.jornada);
-        setEstadoGps((prev) => (prev === 'APAGADO' ? 'BUSCANDO' : prev));
-        return;
-      }
-
-      const debeActivar =
-        res.puede_iniciar_auto ??
-        (estaEnHorarioLaboral() || contextoOrdenRef.current.tieneOrdenesActivas);
-
-      if (debeActivar) {
-        await iniciarJornada();
-      } else {
-        setEnJornada(false);
-        setJornada(null);
-        setEstadoGps('APAGADO');
-      }
+      setEnJornada(true);
+      setJornada(res.jornada);
+      setEstadoGps((prev) => (prev === 'APAGADO' ? 'BUSCANDO' : prev));
     } catch {
       // Mantiene estado actual si no hay red temporalmente
     }
-  }, [idUser, iniciarJornada]);
+  }, [idUser]);
 
-  // Etiqueta: Evaluacion inicial al abrir la APK y al cambiar disponibilidad de ordenes
+  // Etiqueta: Consulta inicial al abrir la APK
   useEffect(() => {
-    sincronizarEstadoJornada();
-  }, [sincronizarEstadoJornada, tieneOrdenesActivas]);
+    void sincronizarEstadoJornada();
+  }, [sincronizarEstadoJornada]);
 
-  // Etiqueta: Chequeo periodico cada 60s para acatar apagado del gestor o corte 20:00
+  // Etiqueta: Chequeo periodico cada 60s para reflejar cambios de jornada o apagado de gestor
   useEffect(() => {
     const idIntervalo = window.setInterval(() => {
-      sincronizarEstadoJornada();
+      void sincronizarEstadoJornada();
     }, INTERVALO_VALIDACION_GESTOR_MS);
     return () => window.clearInterval(idIntervalo);
   }, [sincronizarEstadoJornada]);
 
-  // Etiqueta: Ejecucion de un ciclo de extraccion y envio de coordenada
+  // Etiqueta: Ejecucion de un ciclo de extraccion y envio de coordenada solo con jornada iniciada
   const ejecutarPingGps = useCallback(async () => {
-    if (!estaEnHorarioLaboral() && !contextoOrdenRef.current.tieneOrdenesActivas) {
-      await finalizarJornada('HORARIO_20H');
+    if (!jornadaRef.current) {
       return;
     }
 

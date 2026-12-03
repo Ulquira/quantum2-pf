@@ -202,15 +202,16 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
     ? 'En jornada · GPS activo'
     : 'Fuera de servicio';
 
+  // Activa guardia estricta solo cuando el tecnico abre una orden en ejecucion
   const {
     motivoBloqueo,
     verificando: verificandoUbicacion,
     validarUbicacion,
-  } = useGuardiaUbicacionApk(true);
+  } = useGuardiaUbicacionApk(Boolean(ordenActivaId));
 
   return (
     <div className="min-h-screen bg-[#F8F9FA] text-neutral-900 flex flex-col max-w-lg mx-auto relative">
-      {motivoBloqueo && (
+      {ordenActivaId && motivoBloqueo && (
         <BloqueoUbicacionModal
           motivo={motivoBloqueo}
           verificando={verificandoUbicacion}

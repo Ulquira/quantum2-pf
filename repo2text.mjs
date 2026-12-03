@@ -46,6 +46,8 @@ const ARCHIVOS_IGNORADOS = new Set([
 const PREFIJOS_RUTA_IGNORADOS = [
   'frontend/android/app/src/main/assets/',
   'frontend/android/app/src/main/res/',
+  'frontend/android/app/src/androidTest/java/com/getcapacitor/myapp/',
+  'frontend/android/app/src/test/java/com/getcapacitor/myapp/',
   'frontend/android/gradle/',
   'frontend/public/useMonitoreoJornada.ts',
 ];
@@ -56,6 +58,8 @@ const EXTENSIONES_PERMITIDAS = new Set([
   '.js',
   '.mjs',
   '.cjs',
+  '.java',
+  '.kt',
   '.json',
   '.css',
   '.html',
@@ -129,7 +133,7 @@ const DEFINICION_SEGMENTOS = [
     id: '08-frontend-apk-servicios-android',
     capa: 'frontend',
     descripcion:
-      'Logica interna de la APK movil y configuracion nativa: cola offline, registro Push FCM, monitoreo GPS/jornada, validadores de fase, Capacitor y AndroidManifest/Gradle.',
+      'Logica interna de la APK movil y capa nativa Android: cola offline, registro Push FCM, monitoreo GPS/jornada, validadores de fase, Capacitor, plugins Java/Kotlin y AndroidManifest/Gradle.',
   },
 ];
 
@@ -167,9 +171,28 @@ const clasificarSegmento = (relPath) => {
   return '04-frontend-base-y-admin';
 };
 
+const leerTextoArchivo = (absPath) => {
+  const buf = fs.readFileSync(absPath);
+  let texto;
+  if (buf.length >= 2 && buf[0] === 0xff && buf[1] === 0xfe) {
+    texto = buf.subarray(2).toString('utf16le');
+  } else if (buf.length >= 2 && buf[0] === 0xfe && buf[1] === 0xff) {
+    const swapped = Buffer.allocUnsafe(buf.length - 2);
+    for (let i = 2; i + 1 < buf.length; i += 2) {
+      swapped[i - 2] = buf[i + 1];
+      swapped[i - 1] = buf[i];
+    }
+    texto = swapped.toString('utf16le');
+  } else {
+    texto = buf.toString('utf8').replace(/^\uFEFF/, '');
+  }
+  return texto.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+};
+
 const compactarContenido = (texto) =>
   texto
     .replace(/\r\n/g, '\n')
+    .replace(/\r/g, '\n')
     .replace(/[ \t]+$/gm, '')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -354,7 +377,7 @@ const ejecutarExportacion = () => {
     let bytesActuales = 0;
 
     for (const item of lista) {
-      const contenido = compactarContenido(fs.readFileSync(item.absPath, 'utf8'));
+      const contenido = compactarContenido(leerTextoArchivo(item.absPath));
       const lineas = contenido.split('\n').length;
       const bloque = formatearBloqueArchivo(item.relPath, contenido);
       const pesoBloque = Buffer.byteLength(bloque, 'utf8');

@@ -23,6 +23,29 @@ interface Props {
   onClose: () => void;
 }
 
+const extraerSoloSn = (valores: string[]): string | null => {
+  for (const raw of valores) {
+    const limpio = raw.trim().toUpperCase();
+    if (!limpio) continue;
+
+    // Rechaza explicitamente MAC y PROD ID
+    if (/^(MAC|PROD\s*ID)\b/.test(limpio)) continue;
+    if (/^([0-9A-F]{2}[:-]){5}[0-9A-F]{2}$/.test(limpio)) continue;
+
+    // Si trae etiqueta SN / S/N / SERIAL, extrae el valor asociado
+    const matchPrefijo = /^(?:S\/?N|SERIAL)\s*[:=-]?\s*([A-Z0-9]{10,24})\b/.exec(limpio);
+    if (matchPrefijo?.[1]) {
+      return matchPrefijo[1];
+    }
+
+    // Sin prefijo explicito, solo acepta codigo alfanumerico limpio de 12 a 20 caracteres (ej. SN Huawei)
+    if (/^[A-Z0-9]{12,20}$/.test(limpio)) {
+      return limpio;
+    }
+  }
+  return null;
+};
+
 export const BarcodeScannerModal: React.FC<Props> = ({
   abierto,
   titulo,
@@ -71,20 +94,18 @@ export const BarcodeScannerModal: React.FC<Props> = ({
 
         if (window.BarcodeDetector) {
           const detector = new window.BarcodeDetector({
-            formats: ['code_128', 'code_39', 'qr_code', 'data_matrix', 'ean_13', 'upc_a'],
+            formats: ['code_128', 'code_39', 'qr_code', 'data_matrix'],
           });
 
           intervalo = window.setInterval(async () => {
             if (!videoRef.current || videoRef.current.readyState < 2 || cancelado) return;
             try {
               const codigos = await detector.detect(videoRef.current);
-              if (codigos.length > 0 && codigos[0].rawValue) {
-                const serial = codigos[0].rawValue.trim().toUpperCase();
-                if (serial) {
-                  setManual(serial);
-                  onScan(serial);
-                  onClose();
-                }
+              const serialSn = extraerSoloSn(codigos.map((c) => c.rawValue || ''));
+              if (serialSn) {
+                setManual(serialSn);
+                onScan(serialSn);
+                onClose();
               }
             } catch {
               // Continua con el siguiente cuadro

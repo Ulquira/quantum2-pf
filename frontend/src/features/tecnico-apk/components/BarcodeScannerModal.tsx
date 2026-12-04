@@ -181,7 +181,7 @@ export const BarcodeScannerModal: React.FC<Props> = ({
       </div>
 
       <div className="my-auto space-y-3.5">
-        <div className="relative rounded-2xl overflow-hidden border-2 border-pf-yellow aspect-video bg-neutral-900 flex items-center justify-center">
+        <div className="relative w-full max-w-sm mx-auto h-28 rounded-2xl overflow-hidden border-2 border-pf-yellow bg-neutral-900 flex items-center justify-center">
           <video
             ref={videoRef}
             playsInline
@@ -207,9 +207,9 @@ export const BarcodeScannerModal: React.FC<Props> = ({
 
           {streamActivo && (
             <>
-              <div className="absolute inset-x-6 top-1/2 -translate-y-1/2 h-0.5 bg-pf-red shadow-[0_0_12px_#D80319]" />
-              <div className="absolute bottom-2 right-3 inline-flex items-center gap-1 text-[11px] bg-black/65 px-2 py-0.5 rounded">
-                <ScanLine className="w-3.5 h-3.5 text-pf-yellow" /> S/N / QR
+              <div className="absolute inset-x-4 top-1/2 -translate-y-1/2 h-0.5 bg-pf-red shadow-[0_0_12px_#D80319]" />
+              <div className="absolute bottom-1.5 right-2.5 inline-flex items-center gap-1 text-[10px] font-bold bg-black/70 px-2 py-0.5 rounded">
+                <ScanLine className="w-3 h-3 text-pf-yellow" /> Solo S/N
               </div>
             </>
           )}

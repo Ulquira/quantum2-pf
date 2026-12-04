@@ -8,6 +8,8 @@ export interface SubItemSidebar {
   count?: number;
   activo: boolean;
   dotClass?: string;
+  separadorArriba?: boolean;
+  segmento?: boolean;
   onClick: () => void;
 }
 
@@ -74,32 +76,38 @@ export const SidebarGroup: React.FC<Props> = ({
       {!colapsado && abierto && subItems.length > 0 && (
         <div className="ml-5 pl-2.5 border-l border-white/[0.08] space-y-0.5 py-0.5">
           {subItems.map((sub) => (
-            <button
-              key={sub.id}
-              type="button"
-              onClick={sub.onClick}
-              className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition cursor-pointer ${
-                sub.activo
-                  ? 'bg-white/[0.1] text-white font-semibold'
-                  : 'text-neutral-400 hover:text-white hover:bg-white/[0.04]'
-              }`}
-            >
-              <span className="flex items-center gap-2 min-w-0 truncate">
-                {sub.dotClass && (
-                  <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${sub.dotClass}`} />
-                )}
-                <span className="truncate">{sub.label}</span>
-              </span>
-              {sub.count !== undefined && (
-                <span
-                  className={`text-[10px] font-mono tabular-nums shrink-0 ${
-                    sub.activo ? 'text-pf-yellow font-bold' : 'text-neutral-500'
-                  }`}
-                >
-                  {sub.count}
-                </span>
+            <React.Fragment key={sub.id}>
+              {sub.separadorArriba && (
+                <div className="my-1.5 border-t border-white/[0.08]" />
               )}
-            </button>
+              <button
+                type="button"
+                onClick={sub.onClick}
+                className={`w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg text-[11px] transition cursor-pointer ${
+                  sub.segmento ? 'bg-white/[0.03] border border-white/[0.06]' : ''
+                } ${
+                  sub.activo
+                    ? 'bg-white/[0.12] text-white font-semibold border-white/[0.14]'
+                    : 'text-neutral-400 hover:text-white hover:bg-white/[0.05]'
+                }`}
+              >
+                <span className="flex items-center gap-2 min-w-0 truncate">
+                  {sub.dotClass && (
+                    <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${sub.dotClass}`} />
+                  )}
+                  <span className="truncate">{sub.label}</span>
+                </span>
+                {sub.count !== undefined && (
+                  <span
+                    className={`text-[10px] font-mono tabular-nums shrink-0 ${
+                      sub.activo ? 'text-pf-yellow font-bold' : 'text-neutral-500'
+                    }`}
+                  >
+                    {sub.count}
+                  </span>
+                )}
+              </button>
+            </React.Fragment>
           ))}
         </div>
       )}

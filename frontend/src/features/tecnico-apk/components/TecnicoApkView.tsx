@@ -131,9 +131,9 @@ export const TecnicoApkView: React.FC<Props> = ({ usuario, onLogout }) => {
     }
   };
 
-  // Etiqueta: Cierra la jornada activa en servidor antes de salir de la sesion
-  const manejarLogout = async () => {
-    await finalizarJornada('LOGOUT');
+  // Etiqueta: Cierra sesion al instante y notifica fin de jornada en segundo plano
+  const manejarLogout = () => {
+    void finalizarJornada('LOGOUT');
     onLogout();
   };
 

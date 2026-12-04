@@ -123,16 +123,37 @@ operacionesRouter.post('/programar-lote', async (req, res) => {
 
       await conn.query(
         `INSERT INTO dev_OPERACION (
-          IDoperacion, valida_cod_pedido, Conteo_Operaciones, es_ultimo_cod,
-          fecha_gestion, tramo_atencion, Estado, SubEstado, comentario_programacion
-        ) VALUES (?, ?, ?, 1, ?, ?, 'PENDIENTE', 'POR ASIGNAR CUADRILLA', ?)`,
+          IDoperacion, IDclientes, valida_cod_pedido, Conteo_Operaciones, es_ultimo_cod,
+          Estado, SubEstado, Partner, Cuadrilla, id_tecnico, F_Asignacion,
+          Fecha_Gestion, Tramo_Atencio, H_Progra, Observaciones,
+          datos_cto, datos_equipos, tokens
+        )
+        SELECT
+          ?, c.IDclientes, c.valida_cod_pedido, ?, 1,
+          'PENDIENTE', 'POR ASIGNAR CUADRILLA', NULL, NULL, NULL, NULL,
+          ?, ?, NOW(), ?,
+          JSON_OBJECT(
+            'candidatas', c.ctos_candidatas,
+            'cto_uso', JSON_UNQUOTE(JSON_EXTRACT(c.ctos_candidatas, '$[0].cto')),
+            'puerto_utilizado', NULL,
+            'rx_cto', NULL,
+            'rx_roseta', NULL
+          ),
+          JSON_OBJECT('mesh_modo', c.Mesh_modo, 'sn_ont', NULL, 'sn_mesh', NULL, 'metraje_cable', NULL),
+          JSON_OBJECT(
+            'token_inicio', LPAD(FLOOR(RAND() * 10000), 4, '0'),
+            'token_valida', LPAD(FLOOR(RAND() * 10000), 4, '0')
+          )
+        FROM dev_CLIENTES c
+        WHERE c.valida_cod_pedido = ?
+        LIMIT 1`,
         [
           idOperacion,
-          codPedido,
           siguienteConteo,
           fecha_gestion,
           tramo_atencion,
           comentario_programacion ? String(comentario_programacion).trim() : null,
+          codPedido,
         ]
       );
 
@@ -177,6 +198,166 @@ operacionesRouter.post('/programar-lote', async (req, res) => {
     total_bloqueados: bloqueados.length,
     programados,
     bloqueados,
+  });
+});
+
+// Etiqueta: Asignacion de Partner/Cuadrilla o cambio de Estado en lote para ordenes abiertas
+operacionesRouter.post('/asignar-lote', async (req, res) => {
+  const ordenesRaw = Array.isArray(req.body?.ordenes) ? (req.body.ordenes as string[]) : [];
+  const partnerLimpio = req.body?.Partner ? String(req.body.Partner).trim() : null;
+  const cuadrillaLimpia = req.body?.Cuadrilla ? String(req.body.Cuadrilla).trim() : null;
+  const idTecnicoManual = req.body?.id_tecnico ? String(req.body.id_tecnico).trim() : null;
+  const estadoLimpio = req.body?.Estado ? String(req.body.Estado).trim().toUpperCase() : null;
+  const subEstadoLimpio = req.body?.SubEstado ? String(req.body.SubEstado).trim().toUpperCase() : null;
+  const motivoLimpio =
+    req.body?.Motivo !== undefined && req.body?.Motivo !== null
+      ? String(req.body.Motivo).trim()
+      : null;
+
+  const idsUnicos = Array.from(
+    new Set(ordenesRaw.map((id) => String(id || '').trim()).filter(Boolean))
+  );
+
+  if (idsUnicos.length === 0 || (!partnerLimpio && !estadoLimpio)) {
+    return res.status(400).json({
+      error: 'Seleccione órdenes y elija Partner/Cuadrilla o Estado.',
+    });
+  }
+
+  const actor = await extraerActorRequest(req);
+  const actualizados: string[] = [];
+  const omitidos: { orden: string; motivo: string }[] = [];
+
+  for (const idOp of idsUnicos) {
+    const conn = await dbPool.getConnection();
+    try {
+      await conn.beginTransaction();
+
+      const [actualRows] = await conn.query(
+        `SELECT valida_cod_pedido, Estado, SubEstado, Partner, Cuadrilla,
+                id_tecnico, F_Asignacion, es_ultimo_cod, H_Fin
+         FROM dev_OPERACION WHERE IDoperacion = ? LIMIT 1`,
+        [idOp]
+      );
+      const actual = (actualRows as FilaOperacionActual[])[0];
+      if (!actual) {
+        await conn.rollback();
+        omitidos.push({ orden: idOp, motivo: 'Orden no encontrada' });
+        continue;
+      }
+
+      const estadoBd = (actual.Estado || '').trim().toUpperCase();
+      const esFinalBd = await esEstadoFinalOperacion(conn, estadoBd, actual.SubEstado);
+
+      if (Number(actual.es_ultimo_cod) === 0 || Boolean(actual.H_Fin) || esFinalBd) {
+        await conn.rollback();
+        omitidos.push({ orden: idOp, motivo: `Orden cerrada (${estadoBd})` });
+        continue;
+      }
+
+      const partnerFinal = partnerLimpio ?? actual.Partner;
+      const cuadrillaFinal = cuadrillaLimpia ?? actual.Cuadrilla;
+      let tecnicoFinal = idTecnicoManual ?? actual.id_tecnico;
+
+      if (partnerFinal && cuadrillaFinal && !idTecnicoManual) {
+        const [tecRows] = await conn.query(
+          `SELECT id_user FROM dev_USER
+           WHERE rol = 'TECNICO' AND activo = 1 AND contrata = ? AND cuadrilla = ?
+           LIMIT 1`,
+          [partnerFinal, cuadrillaFinal]
+        );
+        tecnicoFinal = (tecRows as { id_user: string }[])[0]?.id_user || tecnicoFinal;
+      }
+
+      let estadoFinal = estadoLimpio || actual.Estado || 'PENDIENTE';
+      let subEstadoFinal = subEstadoLimpio !== null ? subEstadoLimpio : actual.SubEstado;
+
+      const eraSinDespacho = ['PENDIENTE', 'PROGRAMADA'].includes(estadoBd);
+      const noCambioEstadoManual = !estadoLimpio || ['PENDIENTE', 'PROGRAMADA'].includes(estadoLimpio);
+
+      if (partnerFinal && cuadrillaFinal && eraSinDespacho && noCambioEstadoManual) {
+        estadoFinal = 'PROGRAMADO';
+        subEstadoFinal = 'ASIGNADO A PARTNER';
+      }
+
+      const cierraVisitaAhora = await esEstadoFinalOperacion(conn, estadoFinal, subEstadoFinal);
+
+      await conn.query(
+        `UPDATE dev_OPERACION
+         SET Estado = ?,
+             SubEstado = ?,
+             Partner = ?,
+             Cuadrilla = ?,
+             id_tecnico = ?,
+             Motivo = COALESCE(?, Motivo),
+             F_Asignacion = CASE WHEN ? IS NOT NULL THEN COALESCE(F_Asignacion, CURDATE()) ELSE F_Asignacion END,
+             H_Fin = CASE WHEN ? = 1 THEN COALESCE(H_Fin, NOW()) ELSE H_Fin END,
+             H_ultimo_movimiento = NOW()
+         WHERE IDoperacion = ?`,
+        [
+          estadoFinal,
+          subEstadoFinal,
+          partnerFinal,
+          cuadrillaFinal,
+          tecnicoFinal,
+          motivoLimpio,
+          partnerFinal,
+          cierraVisitaAhora ? 1 : 0,
+          idOp,
+        ]
+      );
+
+      if (actual.valida_cod_pedido) {
+        await conn.query(
+          `UPDATE dev_CLIENTES
+           SET resumen_gestion = JSON_SET(
+             COALESCE(resumen_gestion, JSON_OBJECT()),
+             '$.estado_operaciones', ?,
+             '$.ultimo_motivo', ?
+           )
+           WHERE valida_cod_pedido = ?`,
+          [estadoFinal, motivoLimpio || subEstadoFinal || null, actual.valida_cod_pedido]
+        );
+      }
+
+      const cambioDespacho =
+        partnerFinal !== actual.Partner || cuadrillaFinal !== actual.Cuadrilla;
+
+      await registrarLogOperacion(
+        {
+          IDoperacion: idOp,
+          valida_cod_pedido: actual.valida_cod_pedido,
+          origen: 'WEB',
+          accion: cierraVisitaAhora ? 'CIERRE_ORDEN' : cambioDespacho ? 'ASIGNACION' : 'CAMBIO_ESTADO',
+          estado_anterior: actual.Estado,
+          estado_nuevo: estadoFinal,
+          subestado_nuevo: subEstadoFinal,
+          actor,
+          detalle:
+            motivoLimpio ||
+            (cambioDespacho
+              ? `Asignado en lote a ${partnerFinal || '-'} / ${cuadrillaFinal || '-'}`
+              : subEstadoFinal),
+        },
+        conn
+      );
+
+      await conn.commit();
+      actualizados.push(idOp);
+    } catch (err) {
+      await conn.rollback();
+      omitidos.push({ orden: idOp, motivo: (err as Error).message });
+    } finally {
+      conn.release();
+    }
+  }
+
+  res.json({
+    ok: true,
+    total_actualizados: actualizados.length,
+    total_omitidos: omitidos.length,
+    actualizados,
+    omitidos,
   });
 });
 
@@ -483,8 +664,12 @@ operacionesRouter.get('/', async (req, res) => {
   }
 
   if (cuadrilla && cuadrilla !== 'TODOS') {
-    whereBase.push('o.Cuadrilla = ?');
-    paramsBase.push(cuadrilla);
+    if (cuadrilla === 'SIN_CUADRILLA') {
+      whereBase.push("(o.Cuadrilla IS NULL OR TRIM(o.Cuadrilla) = '')");
+    } else {
+      whereBase.push('o.Cuadrilla = ?');
+      paramsBase.push(cuadrilla);
+    }
   }
 
   if (fechaDesde) {

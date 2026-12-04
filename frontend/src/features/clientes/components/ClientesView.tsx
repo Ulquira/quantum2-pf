@@ -37,13 +37,14 @@ export const ClientesView: React.FC<Props> = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const estadoDesdeUrl = searchParams.get('estado') || 'TODOS';
+  const validacionDesdeUrl = (searchParams.get('validacion') || 'APROBADOS').toUpperCase();
 
   const [page, setPage] = useState(1);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
   const [filtroZona, setFiltroZona] = useState('TODOS');
-  const [filtroValidacion, setFiltroValidacion] = useState('TODOS');
+  const [filtroValidacion, setFiltroValidacion] = useState(validacionDesdeUrl);
   const [filtroMesh, setFiltroMesh] = useState('TODOS');
   const [filtroEstado, setFiltroEstado] = useState(estadoDesdeUrl);
   const [fechaDesde, setFechaDesde] = useState('');
@@ -58,6 +59,10 @@ export const ClientesView: React.FC<Props> = () => {
   useEffect(() => {
     setFiltroEstado(estadoDesdeUrl);
   }, [estadoDesdeUrl]);
+
+  useEffect(() => {
+    setFiltroValidacion(validacionDesdeUrl);
+  }, [validacionDesdeUrl]);
 
   const cambiarFiltroEstado = (nuevoEstado: string) => {
     setFiltroEstado(nuevoEstado);
@@ -278,7 +283,8 @@ export const ClientesView: React.FC<Props> = () => {
         }
         onLimpiar={() => {
           setBusqueda('');
-          setFiltroValidacion('TODOS');
+          const baseVal = validacionDesdeUrl === 'NO_APROBADOS' ? 'NO_APROBADOS' : 'APROBADOS';
+          setFiltroValidacion(baseVal);
           setFiltroDistrito('TODOS');
           setFiltroZona('TODOS');
           setFiltroMesh('TODOS');

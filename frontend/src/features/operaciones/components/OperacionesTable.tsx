@@ -1,11 +1,36 @@
-// Etiqueta: Tabla principal de Operaciones con datos vitales de despacho y ejecucion
-import React from 'react';
+// Etiqueta: Tabla homologada de Operaciones con seleccion multiple y filtros en cabeceras
+import React, { useMemo } from 'react';
 import { ChevronRight, Lock } from 'lucide-react';
 import type { OrdenOperacion } from '../types/operacion.types';
+import type { CatalogoEstado } from '../../configuracion/types/configuracion.types';
 import { esOrdenCerrada, obtenerDatosCto, obtenerDatosEquipos } from '../utils/operacionJson';
+import { ColumnaFiltroHeader } from '../../clientes/components/ColumnaFiltroHeader';
+
+const ui = { ColumnaFiltroHeader };
+
+const OPCIONES_MESH_OP = [
+  { value: 'SIN MESH', label: 'SIN MESH' },
+  { value: 'MESH', label: 'MESH' },
+  { value: 'MESH CABLEADO', label: 'MESH CABLEADO' },
+];
 
 interface Props {
   ordenes: OrdenOperacion[];
+  catalogoEstados: CatalogoEstado[];
+  filtroDistrito: string;
+  onDistritoChange: (val: string) => void;
+  distritos: string[];
+  filtroCuadrilla: string;
+  onCuadrillaChange: (val: string) => void;
+  cuadrillas: string[];
+  filtroMesh: string;
+  onMeshChange: (val: string) => void;
+  filtroEstado: string;
+  onEstadoChange: (val: string) => void;
+  estadosDisponibles: string[];
+  seleccionados: string[];
+  onToggleSeleccion: (idOp: string, shiftKey?: boolean, rangoIds?: string[]) => void;
+  onToggleTodosSeleccion: (ids: string[]) => void;
   onSelectOrden: (orden: OrdenOperacion) => void;
 }
 
@@ -33,36 +58,132 @@ const badgeEstadoClase = (estado: string) => {
   return 'bg-slate-100 text-slate-600';
 };
 
-export const OperacionesTable: React.FC<Props> = ({ ordenes, onSelectOrden }) => {
+export const OperacionesTable: React.FC<Props> = ({
+  ordenes,
+  catalogoEstados,
+  filtroDistrito,
+  onDistritoChange,
+  distritos,
+  filtroCuadrilla,
+  onCuadrillaChange,
+  cuadrillas,
+  filtroMesh,
+  onMeshChange,
+  filtroEstado,
+  onEstadoChange,
+  estadosDisponibles,
+  seleccionados,
+  onToggleSeleccion,
+  onToggleTodosSeleccion,
+  onSelectOrden,
+}) => {
+  const opcionesDistrito = useMemo(
+    () => distritos.map((d) => ({ value: d, label: d })),
+    [distritos]
+  );
+
+  const opcionesCuadrilla = useMemo(
+    () => [
+      { value: 'SIN_CUADRILLA', label: 'SIN CUADRILLA' },
+      ...cuadrillas.map((c) => ({ value: c, label: c })),
+    ],
+    [cuadrillas]
+  );
+
+  const opcionesEstado = useMemo(
+    () => estadosDisponibles.map((e) => ({ value: e, label: e })),
+    [estadosDisponibles]
+  );
+
+  const ordenesVisibles = useMemo(
+    () =>
+      ordenes.filter((o) => {
+        const eq = obtenerDatosEquipos(o);
+        const mesh = o.Mesh_modo || eq.mesh_modo || 'SIN MESH';
+        return filtroMesh === 'TODOS' || mesh === filtroMesh;
+      }),
+    [ordenes, filtroMesh]
+  );
+
+  const idsEditables = useMemo(
+    () =>
+      ordenesVisibles
+        .filter((o) => !esOrdenCerrada(o, catalogoEstados))
+        .map((o) => o.IDoperacion),
+    [ordenesVisibles, catalogoEstados]
+  );
+
+  const todosMarcados =
+    idsEditables.length > 0 && idsEditables.every((id) => seleccionados.includes(id));
+
   return (
     <div className="pf-card overflow-x-auto">
       <table className="w-full text-left border-collapse text-[13px]">
         <thead>
           <tr className="border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400 bg-slate-50/80">
+            <th className="py-3.5 pl-4 pr-2 w-9">
+              <input
+                type="checkbox"
+                checked={todosMarcados}
+                onChange={(e) =>
+                  onToggleTodosSeleccion(e.target.checked ? idsEditables : [])
+                }
+                className="accent-[#D80319] cursor-pointer"
+              />
+            </th>
             <th className="py-3.5 px-4">Pedido / Visita</th>
             <th className="py-3.5 px-4">Fecha / Tramo</th>
             <th className="py-3.5 px-4">Cliente / DNI</th>
-            <th className="py-3.5 px-4">Distrito</th>
-            <th className="py-3.5 px-4">Plan / Mesh</th>
-            <th className="py-3.5 px-4">Cuadrilla / Técnico</th>
+            <th className="py-3.5 px-4">
+              <ui.ColumnaFiltroHeader
+                titulo="Distrito"
+                valor={filtroDistrito}
+                opciones={opcionesDistrito}
+                onChange={onDistritoChange}
+              />
+            </th>
+            <th className="py-3.5 px-4">
+              <ui.ColumnaFiltroHeader
+                titulo="Plan / Mesh"
+                valor={filtroMesh}
+                opciones={OPCIONES_MESH_OP}
+                onChange={onMeshChange}
+              />
+            </th>
+            <th className="py-3.5 px-4">
+              <ui.ColumnaFiltroHeader
+                titulo="Cuadrilla / Técnico"
+                valor={filtroCuadrilla}
+                opciones={opcionesCuadrilla}
+                onChange={onCuadrillaChange}
+              />
+            </th>
             <th className="py-3.5 px-4">CTO</th>
-            <th className="py-3.5 px-4">Estado</th>
+            <th className="py-3.5 px-4">
+              <ui.ColumnaFiltroHeader
+                titulo="Estado"
+                valor={filtroEstado}
+                opciones={opcionesEstado}
+                onChange={onEstadoChange}
+              />
+            </th>
             <th className="py-3.5 px-4 text-right">Detalle</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
-          {ordenes.length === 0 && (
+          {ordenesVisibles.length === 0 && (
             <tr>
-              <td colSpan={9} className="py-14 text-center text-xs font-medium text-slate-400">
+              <td colSpan={10} className="py-14 text-center text-xs font-medium text-slate-400">
                 No se encontraron órdenes con los filtros seleccionados.
               </td>
             </tr>
           )}
-          {ordenes.map((o) => {
+          {ordenesVisibles.map((o) => {
             const cto = obtenerDatosCto(o);
             const eq = obtenerDatosEquipos(o);
             const fechaGest = o.Fecha_Gestion ? o.Fecha_Gestion.slice(0, 10) : '-';
             const mesh = o.Mesh_modo || eq.mesh_modo || 'SIN MESH';
+            const cerrada = esOrdenCerrada(o, catalogoEstados);
 
             return (
               <tr
@@ -70,6 +191,33 @@ export const OperacionesTable: React.FC<Props> = ({ ordenes, onSelectOrden }) =>
                 onClick={() => onSelectOrden(o)}
                 className="hover:bg-slate-50/90 transition-colors cursor-pointer group"
               >
+                <td
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (cerrada) return;
+                    onToggleSeleccion(o.IDoperacion, e.shiftKey, idsEditables);
+                  }}
+                  title={
+                    !cerrada
+                      ? 'Clic para marcar · Shift + clic para marcar rango'
+                      : undefined
+                  }
+                  className={`py-3.5 px-3.5 w-12 select-none ${
+                    !cerrada ? 'cursor-pointer' : 'cursor-not-allowed'
+                  }`}
+                >
+                  {!cerrada ? (
+                    <input
+                      type="checkbox"
+                      checked={seleccionados.includes(o.IDoperacion)}
+                      onChange={() => {}}
+                      className="w-4 h-4 accent-[#D80319] cursor-pointer pointer-events-none rounded"
+                    />
+                  ) : (
+                    <span className="inline-block w-4" />
+                  )}
+                </td>
+
                 <td className="py-3.5 px-4 whitespace-nowrap">
                   <div className="flex items-center gap-1.5">
                     <span className="font-mono tabular-nums font-semibold text-slate-900">
@@ -99,7 +247,6 @@ export const OperacionesTable: React.FC<Props> = ({ ordenes, onSelectOrden }) =>
                   {o.Distrito || '-'}
                 </td>
 
-                {/* Etiqueta: Columna fluida de Plan en Operaciones */}
                 <td className="py-3.5 px-4 min-w-[180px]">
                   <div
                     className="text-xs font-medium text-slate-700 line-clamp-1"
@@ -140,18 +287,24 @@ export const OperacionesTable: React.FC<Props> = ({ ordenes, onSelectOrden }) =>
                       o.Estado
                     )}`}
                   >
-                    {esOrdenCerrada(o) && <Lock className="w-3 h-3" />}
+                    {cerrada && <Lock className="w-3 h-3" />}
                     {o.Estado}
                   </span>
                   {o.SubEstado && (
-                    <div className="text-[11px] text-slate-400 mt-0.5 max-w-[280px] truncate" title={o.SubEstado}>
+                    <div
+                      className="text-[11px] text-slate-400 mt-0.5 max-w-[280px] truncate"
+                      title={o.SubEstado}
+                    >
                       {o.SubEstado}
                     </div>
                   )}
                 </td>
 
                 <td className="py-3.5 px-4 text-right whitespace-nowrap">
-                  <button className="p-1.5 text-slate-400 group-hover:text-pf-red group-hover:translate-x-0.5 transition cursor-pointer">
+                  <button
+                    type="button"
+                    className="p-1.5 text-slate-400 group-hover:text-pf-red group-hover:translate-x-0.5 transition cursor-pointer"
+                  >
                     <ChevronRight className="w-4 h-4" />
                   </button>
                 </td>

@@ -117,31 +117,27 @@ export const useMonitoreoJornada = ({
     }
   }, [idUser]);
 
-  // Etiqueta: Apagado por horario 20:00 (sin ordenes) o al cerrar sesion
+  // Etiqueta: Cierre rapido de jornada sin bloquear por espera de GPS al salir
   const finalizarJornada = useCallback(
     async (motivo: 'MANUAL' | 'LOGOUT' | 'HORARIO_20H' = 'HORARIO_20H') => {
-      if (!enJornada) return;
-      setCambiandoJornada(true);
-      try {
-        let coord = ultimaCoordRef.current;
-        try {
-          coord = await capturarCoordenadaGps(false, 2500);
-        } catch {
-          // Usa la ultima coordenada conocida
-        }
+      if (!enJornada && !jornadaRef.current) return;
+      const coord = ultimaCoordRef.current;
+      const motivoFinal = motivo === 'MANUAL' ? 'HORARIO_20H' : motivo;
 
+      setEnJornada(false);
+      setJornada(null);
+      setEstadoGps('APAGADO');
+      setCambiandoJornada(true);
+
+      try {
         await finalizarJornadaApi({
           id_user: idUser,
           lat: coord?.lat ?? null,
           lng: coord?.lng ?? null,
-          motivo_cierre: motivo === 'MANUAL' ? 'HORARIO_20H' : motivo,
+          motivo_cierre: motivoFinal,
         });
-
-        setEnJornada(false);
-        setJornada(null);
-        setEstadoGps('APAGADO');
       } catch {
-        // Silencioso en cierres automaticos
+        // Silencioso si no hay red al cerrar
       } finally {
         setCambiandoJornada(false);
       }

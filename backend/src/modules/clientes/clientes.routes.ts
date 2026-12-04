@@ -84,11 +84,18 @@ clientesRouter.get('/', async (req, res) => {
     params.push(distrito);
   }
 
+  const exprValidacion =
+    "UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), '')))";
+
   if (validacion && validacion !== 'TODOS') {
-    where.push(
-      "UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(c.datos_comerciales_xls, '$.estado_validacion')), ''))) = ?"
-    );
-    params.push(validacion);
+    if (validacion === 'APROBADOS') {
+      where.push(`${exprValidacion} LIKE '%APROBADO%'`);
+    } else if (validacion === 'NO_APROBADOS') {
+      where.push(`${exprValidacion} NOT LIKE '%APROBADO%'`);
+    } else {
+      where.push(`${exprValidacion} = ?`);
+      params.push(validacion);
+    }
   }
 
   if (estado && estado !== 'TODOS') {

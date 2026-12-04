@@ -101,23 +101,23 @@ export const EstadisticasDiaApkView: React.FC<Props> = ({
         </div>
       </section>
 
-      {/* Encabezado oscuro con perfil y efectividad */}
-      <section className="rounded-2xl bg-[#0F1117] text-white p-5 shadow-md border border-white/10 space-y-4">
+      {/* Encabezado plomo oscuro con perfil y efectividad */}
+      <section className="rounded-2xl bg-slate-300 text-slate-900 p-5 shadow-xs border border-slate-400/80 space-y-4">
         <div className="flex items-start justify-between gap-3">
           <div className="min-w-0 space-y-1">
-            <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-pf-yellow">
+            <span className="inline-block text-[10px] font-bold uppercase tracking-widest text-pf-red">
               {fechaFiltro ? `Fecha ${fechaFiltro}` : periodo === 'HOY' ? 'Panel del Día' : 'Historial General'}
             </span>
-            <h2 className="text-lg font-extrabold leading-tight truncate">{nombreCompleto}</h2>
-            <div className="flex flex-wrap items-center gap-2 text-[11px] text-neutral-300">
+            <h2 className="text-lg font-extrabold leading-tight truncate text-slate-900">{nombreCompleto}</h2>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-slate-700 font-semibold">
               {usuario.cuadrilla && (
-                <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-md">
-                  <Users className="w-3 h-3 text-pf-yellow" />
+                <span className="inline-flex items-center gap-1 bg-white/80 px-2 py-0.5 rounded-md border border-slate-300/80">
+                  <Users className="w-3 h-3 text-pf-red" />
                   {usuario.cuadrilla}
                 </span>
               )}
               {usuario.contrata && (
-                <span className="inline-flex items-center gap-1 bg-white/10 px-2 py-0.5 rounded-md">
+                <span className="inline-flex items-center gap-1 bg-white/80 px-2 py-0.5 rounded-md border border-slate-300/80">
                   <Building2 className="w-3 h-3 text-pf-red" />
                   {usuario.contrata}
                 </span>
@@ -125,11 +125,11 @@ export const EstadisticasDiaApkView: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="text-right shrink-0 bg-white/10 rounded-2xl px-3 py-2 border border-white/10">
-            <div className="text-[10px] uppercase tracking-wider text-neutral-400">
+          <div className="text-right shrink-0 bg-white/85 rounded-2xl px-3 py-2 border border-slate-300/80">
+            <div className="text-[10px] uppercase tracking-wider text-slate-500 font-bold">
               Efectividad
             </div>
-            <div className="text-xl font-mono font-extrabold text-emerald-400 tabular-nums flex items-center justify-end gap-1">
+            <div className="text-xl font-mono font-extrabold text-emerald-700 tabular-nums flex items-center justify-end gap-1">
               <TrendingUp className="w-4 h-4" />
               {efectividad}%
             </div>
@@ -137,15 +137,15 @@ export const EstadisticasDiaApkView: React.FC<Props> = ({
         </div>
 
         <div className="space-y-1.5 pt-1">
-          <div className="flex items-center justify-between text-[11px] font-mono text-neutral-300">
+          <div className="flex items-center justify-between text-[11px] font-mono font-semibold text-slate-700">
             <span>Cierre de órdenes</span>
             <span className="tabular-nums">
               {totalCerradas} / {totalDia} ({avanceCierre}%)
             </span>
           </div>
-          <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden">
+          <div className="h-2 w-full rounded-full bg-slate-300/90 overflow-hidden">
             <div
-              className="h-full rounded-full bg-pf-yellow transition-all duration-300"
+              className="h-full rounded-full bg-pf-red transition-all duration-300"
               style={{ width: `${avanceCierre}%` }}
             />
           </div>

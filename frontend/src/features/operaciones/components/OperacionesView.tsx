@@ -1,15 +1,26 @@
-// Etiqueta: Vista principal del modulo Operaciones con paginacion, TanStack Query y filtros en servidor
-import React, { useEffect, useState } from 'react';
+// Etiqueta: Vista principal de Operaciones homologada con filtros por columna y gestion en lote
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RefreshCw, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { OrdenOperacion } from '../types/operacion.types';
+import type { CatalogoEstado } from '../../configuracion/types/configuracion.types';
 import { OperacionesFiltrosBar } from './OperacionesFiltrosBar';
 import { OperacionesTable } from './OperacionesTable';
 import { OperacionDetalleDrawer } from './OperacionDetalleDrawer';
 import { OperacionesKpiBar, type ResumenOperacionesKpi } from './OperacionesKpiBar';
+import { AsignarLoteModal } from './AsignarLoteModal';
 import { exportarOperacionesCsv } from '../services/exportarOperaciones';
 import { apiClient } from '../../../lib/apiClient';
+
+const ui = {
+  RefreshCw,
+  OperacionesKpiBar,
+  OperacionesFiltrosBar,
+  OperacionesTable,
+  OperacionDetalleDrawer,
+  AsignarLoteModal,
+};
 
 const PAGE_SIZE = 50;
 
@@ -39,10 +50,14 @@ export const OperacionesView: React.FC = () => {
   const [filtroEstado, setFiltroEstado] = useState(estadoDesdeUrl);
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
   const [filtroCuadrilla, setFiltroCuadrilla] = useState('TODOS');
+  const [filtroMesh, setFiltroMesh] = useState('TODOS');
   const [soloUltimaVisita, setSoloUltimaVisita] = useState(true);
   const [fechaDesde, setFechaDesde] = useState('');
   const [fechaHasta, setFechaHasta] = useState('');
-  const [ordenSeleccionada, setOrdenSeleccionada] = useState<OrdenOperacion | null>(null);
+  const [ordenSeleccionada, setOrdenSeleccionada] = useState<null | OrdenOperacion>(null);
+  const [seleccionados, setSeleccionados] = useState<string[]>([]);
+  const [ultimoAnclaSeleccion, setUltimoAnclaSeleccion] = useState<string | null>(null);
+  const [abrirLote, setAbrirLote] = useState(false);
 
   useEffect(() => {
     setFiltroEstado(estadoDesdeUrl);
@@ -73,21 +88,27 @@ export const OperacionesView: React.FC = () => {
     filtroEstado,
     filtroDistrito,
     filtroCuadrilla,
+    filtroMesh,
     soloUltimaVisita,
     fechaDesde,
     fechaHasta,
   ]);
 
-  const { data: estadosCatalogo = [] } = useQuery({
-    queryKey: ['catalogo-estados', { activos: 1 }],
+  const { data: itemsCatalogoEstados = [] } = useQuery({
+    queryKey: ['catalogo-estados', 'activos-completo'],
     queryFn: async () => {
-      const { data } = await apiClient.get<{ estado: string }[]>('/configuracion/estados', {
+      const { data } = await apiClient.get<CatalogoEstado[]>('/configuracion/estados', {
         params: { activos: 1 },
       });
-      return Array.from(new Set(data.map((i) => i.estado)));
+      return Array.isArray(data) ? data : [];
     },
     staleTime: 5 * 60_000,
   });
+
+  const estadosCatalogo = useMemo(
+    () => Array.from(new Set(itemsCatalogoEstados.map((i) => i.estado))),
+    [itemsCatalogoEstados]
+  );
 
   const {
     data: respuesta,
@@ -139,6 +160,27 @@ export const OperacionesView: React.FC = () => {
     incidencias: 0,
   };
 
+  // Etiqueta: Seleccion individual o por rango con Shift sobre ordenes operativas abiertas
+  const toggleSeleccionUno = (idOp: string, shiftKey = false, rangoIds: string[] = []) => {
+    setSeleccionados((prev) => {
+      if (shiftKey && ultimoAnclaSeleccion && rangoIds.length > 0) {
+        const idxInicio = rangoIds.indexOf(ultimoAnclaSeleccion);
+        const idxFin = rangoIds.indexOf(idOp);
+        if (idxInicio !== -1 && idxFin !== -1) {
+          const desde = Math.min(idxInicio, idxFin);
+          const hasta = Math.max(idxInicio, idxFin);
+          const tramo = rangoIds.slice(desde, hasta + 1);
+          const debeMarcar = !prev.includes(idOp);
+          return debeMarcar
+            ? Array.from(new Set([...prev, ...tramo]))
+            : prev.filter((id) => !tramo.includes(id));
+        }
+      }
+      return prev.includes(idOp) ? prev.filter((id) => id !== idOp) : [...prev, idOp];
+    });
+    setUltimoAnclaSeleccion(idOp);
+  };
+
   return (
     <div className="p-6 lg:p-8 space-y-5 pf-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-4">
@@ -151,14 +193,16 @@ export const OperacionesView: React.FC = () => {
 
         <div className="flex items-center gap-2">
           <button
+            type="button"
             onClick={() => cargarOperaciones()}
             title="Actualizar"
             className="pf-btn-secondary p-2.5 rounded-xl cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-pf-red' : ''}`} />
+            <ui.RefreshCw className={`w-4 h-4 ${loading ? 'animate-spin text-pf-red' : ''}`} />
           </button>
 
           <button
+            type="button"
             onClick={() => exportarOperacionesCsv(ordenes)}
             disabled={ordenes.length === 0}
             className="pf-btn-secondary flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl disabled:opacity-40 text-xs font-semibold cursor-pointer"
@@ -169,42 +213,85 @@ export const OperacionesView: React.FC = () => {
         </div>
       </div>
 
-      <OperacionesKpiBar
+      <ui.OperacionesKpiBar
         resumen={resumenKpi}
         filtroEstado={filtroEstado}
         onSelectEstado={cambiarFiltroEstado}
       />
 
-      <OperacionesFiltrosBar
+      <ui.OperacionesFiltrosBar
         busqueda={busqueda}
         onBusquedaChange={setBusqueda}
         filtroEstado={filtroEstado}
         onEstadoChange={cambiarFiltroEstado}
         estadosDisponibles={estadosCatalogo}
-        filtroDistrito={filtroDistrito}
-        onDistritoChange={setFiltroDistrito}
-        distritos={distritosUnicos}
-        filtroCuadrilla={filtroCuadrilla}
-        onCuadrillaChange={setFiltroCuadrilla}
-        cuadrillas={cuadrillasUnicas}
         soloUltimaVisita={soloUltimaVisita}
         onSoloUltimaChange={setSoloUltimaVisita}
         fechaDesde={fechaDesde}
         onFechaDesdeChange={setFechaDesde}
         fechaHasta={fechaHasta}
         onFechaHastaChange={setFechaHasta}
+        hayFiltrosColumna={
+          filtroDistrito !== 'TODOS' ||
+          filtroCuadrilla !== 'TODOS' ||
+          filtroMesh !== 'TODOS'
+        }
         onLimpiar={() => {
           setBusqueda('');
           cambiarFiltroEstado('TODOS');
           setFiltroDistrito('TODOS');
           setFiltroCuadrilla('TODOS');
+          setFiltroMesh('TODOS');
           setSoloUltimaVisita(true);
           setFechaDesde('');
           setFechaHasta('');
         }}
       />
 
-      <OperacionesTable ordenes={ordenes} onSelectOrden={setOrdenSeleccionada} />
+      {seleccionados.length > 0 && (
+        <div className="pf-card px-4 py-2.5 flex items-center justify-between gap-3 border-pf-red/25 bg-pf-red/[0.03]">
+          <span className="text-xs font-bold text-slate-900">
+            {seleccionados.length}{' '}
+            {seleccionados.length === 1 ? 'orden seleccionada' : 'órdenes seleccionadas'}
+          </span>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setSeleccionados([])}
+              className="pf-btn-secondary px-3 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Deseleccionar
+            </button>
+            <button
+              type="button"
+              onClick={() => setAbrirLote(true)}
+              className="pf-btn-primary inline-flex items-center gap-1.5 px-4 py-1.5 rounded-xl text-xs font-semibold cursor-pointer"
+            >
+              Gestionar seleccionadas
+            </button>
+          </div>
+        </div>
+      )}
+
+      <ui.OperacionesTable
+        ordenes={ordenes}
+        catalogoEstados={itemsCatalogoEstados}
+        filtroDistrito={filtroDistrito}
+        onDistritoChange={setFiltroDistrito}
+        distritos={distritosUnicos}
+        filtroCuadrilla={filtroCuadrilla}
+        onCuadrillaChange={setFiltroCuadrilla}
+        cuadrillas={cuadrillasUnicas}
+        filtroMesh={filtroMesh}
+        onMeshChange={setFiltroMesh}
+        filtroEstado={filtroEstado}
+        onEstadoChange={cambiarFiltroEstado}
+        estadosDisponibles={estadosCatalogo}
+        seleccionados={seleccionados}
+        onToggleSeleccion={toggleSeleccionUno}
+        onToggleTodosSeleccion={setSeleccionados}
+        onSelectOrden={setOrdenSeleccionada}
+      />
 
       {totalPages > 1 && (
         <div className="pf-card flex items-center justify-between px-4 py-3 text-xs">
@@ -234,7 +321,7 @@ export const OperacionesView: React.FC = () => {
         </div>
       )}
 
-      <OperacionDetalleDrawer
+      <ui.OperacionDetalleDrawer
         orden={ordenSeleccionada}
         onClose={() => setOrdenSeleccionada(null)}
         onActualizado={() => {
@@ -242,6 +329,19 @@ export const OperacionesView: React.FC = () => {
           queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });
         }}
       />
+
+      {abrirLote && (
+        <ui.AsignarLoteModal
+          idsSeleccionados={seleccionados}
+          ordenesVisibles={ordenes}
+          catalogoEstados={itemsCatalogoEstados}
+          onClose={() => setAbrirLote(false)}
+          onSuccess={() => {
+            setSeleccionados([]);
+            cargarOperaciones();
+          }}
+        />
+      )}
     </div>
   );
 };

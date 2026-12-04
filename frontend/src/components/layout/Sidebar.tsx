@@ -19,11 +19,13 @@ import type { SesionUsuario } from '../../features/auth/types/auth.types';
 export type ModuloSistema = 'CLIENTES' | 'OPERACIONES' | 'USUARIOS' | 'CONFIGURACION';
 
 interface ResumenSidebarData {
-  programacion: {
-    total: number;
-    sin_programar: number;
-    por_estado: { estado: string; total: number }[];
-  };
+    programacion: {
+      total: number;
+      aprobados?: number;
+      no_aprobados?: number;
+      sin_programar: number;
+      por_estado: { estado: string; total: number }[];
+    };
   operaciones: {
     total: number;
     por_estado: { estado: string; total: number }[];
@@ -95,6 +97,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   const esUsuarios = location.pathname === '/usuarios';
   const esConfig = location.pathname.startsWith('/configuracion');
   const estadoUrl = searchParams.get('estado') || 'TODOS';
+  const validacionUrl = (searchParams.get('validacion') || 'APROBADOS').toUpperCase();
   const segmentoUrl = (searchParams.get('segmento') || 'TODOS').toUpperCase();
 
   const iniciales =
@@ -153,11 +156,12 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 onToggle={() => manejarClickGrupo('PROGRAMACION', '/clientes', esClientes)}
                 subItems={[
                   {
-                    id: 'prog-todos',
-                    label: 'Todos',
-                    count: resumen?.programacion.total,
-                    activo: esClientes && estadoUrl === 'TODOS',
-                    onClick: () => navigate('/clientes'),
+                    id: 'prog-aprobados',
+                    label: 'Aprobados',
+                    count: resumen?.programacion.aprobados,
+                    activo: esClientes && validacionUrl === 'APROBADOS' && estadoUrl === 'TODOS',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/clientes?validacion=APROBADOS'),
                   },
                   {
                     id: 'prog-sin',
@@ -176,6 +180,16 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                     onClick: () =>
                       navigate(`/clientes?estado=${encodeURIComponent(item.estado)}`),
                   })),
+                  {
+                    id: 'prog-no-aprobados',
+                    label: 'No aprobados',
+                    count: resumen?.programacion.no_aprobados,
+                    activo: esClientes && validacionUrl === 'NO_APROBADOS',
+                    dotClass: 'bg-pf-red',
+                    separadorArriba: true,
+                    segmento: true,
+                    onClick: () => navigate('/clientes?validacion=NO_APROBADOS'),
+                  },
                 ]}
               />
             )}

@@ -4,6 +4,7 @@ import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Download, RefreshCw, Upload } from 'lucide-react';
 import { apiClient } from '../../../lib/apiClient';
+import { leerArchivoExcelClientes } from '../utils/leerExcelClientes';
 import type { ClienteUnico } from '../types/cliente.types';
 import { ClientesFiltrosBar } from './ClientesFiltrosBar';
 import { ClientesTable } from './ClientesTable';
@@ -101,6 +102,8 @@ export const ClientesView: React.FC<Props> = () => {
       page,
       busquedaDebounced,
       filtroDistrito,
+      filtroZona,
+      filtroMesh,
       filtroValidacion,
       filtroEstado,
       fechaDesde,
@@ -113,10 +116,12 @@ export const ClientesView: React.FC<Props> = () => {
           limit: LIMIT,
           q: busquedaDebounced || undefined,
           distrito: filtroDistrito !== 'TODOS' ? filtroDistrito : undefined,
+          zona: filtroZona !== 'TODOS' ? filtroZona : undefined,
+          mesh: filtroMesh !== 'TODOS' ? filtroMesh : undefined,
           validacion: filtroValidacion !== 'TODOS' ? filtroValidacion : undefined,
           estado: filtroEstado !== 'TODOS' ? filtroEstado : undefined,
-          desde: fechaDesde || undefined,
-          hasta: fechaHasta || undefined,
+          fecha_desde: fechaDesde || undefined,
+          fecha_hasta: fechaHasta || undefined,
         },
       });
       return data;
@@ -137,18 +142,24 @@ export const ClientesView: React.FC<Props> = () => {
     if (!archivo) return;
     setImportando(true);
     try {
-      const formData = new FormData();
-      formData.append('archivo', archivo);
-      const { data } = await apiClient.post<{
-        insertados: number;
-        actualizados: number;
-        errores: number;
-      }>('/clientes/importar-excel', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
-      alert(
-        `Importación completada: ${data.insertados} nuevos, ${data.actualizados} actualizados (${data.errores} errores)`
-      );
+      const registros = await leerArchivoExcelClientes(archivo);
+      if (registros.length === 0) {
+        alert('El archivo no contiene registros válidos.');
+        return;
+      }
+
+      const CHUNK_SIZE = 500;
+      let totalImportados = 0;
+      for (let i = 0; i < registros.length; i += CHUNK_SIZE) {
+        const lote = registros.slice(i, i + CHUNK_SIZE);
+        const { data } = await apiClient.post<{ ok: boolean; importados: number }>(
+          '/clientes/importar',
+          { registros: lote }
+        );
+        totalImportados += Number(data.importados || 0);
+      }
+
+      alert(`Importación completada: ${totalImportados} registros procesados.`);
       setPage(1);
       await cargarClientes();
       queryClient.invalidateQueries({ queryKey: ['sidebar-resumen'] });

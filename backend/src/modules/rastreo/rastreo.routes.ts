@@ -9,6 +9,7 @@ export const rastreoRouter = Router();
 
 const HORA_INICIO_JORNADA = 6;
 const HORA_CORTE_JORNADA = 20;
+let ultimaLimpiezaExpiradasMs = 0;
 
 const validarCoord = (lat: unknown, lng: unknown): { lat: number; lng: number } | null => {
   const nLat = Number(lat);
@@ -139,7 +140,10 @@ rastreoRouter.get('/jornada/:idUser', async (req, res) => {
   if (!idUser) return res.status(400).json({ error: 'id_user requerido' });
 
   try {
-    await locationStore.cerrarJornadasExpiradas();
+    if (Date.now() - ultimaLimpiezaExpiradasMs > 10 * 60_000) {
+      ultimaLimpiezaExpiradasMs = Date.now();
+      await locationStore.cerrarJornadasExpiradas();
+    }
 
     const { hora, fechaIso } = obtenerRelojLima();
     const [tieneOrdenesActivas, apagadoPorGestor] = await Promise.all([
@@ -424,12 +428,7 @@ rastreoRouter.post('/ubicacion', async (req, res) => {
     capturado_at: capturado_at ? String(capturado_at) : undefined,
   });
 
-  try {
-    await locationStore.flushDirtyToDb([idUser]);
-  } catch (error) {
-    console.warn('[Rastreo] Reintentando en siguiente ping:', (error as Error).message);
-  }
-
+  // El ping queda en RAM (O(1)) y locationStore lo vuelca en lote cada 20s a MySQL
   res.status(202).json({ ok: true, en_jornada: true });
 });
 

@@ -28,10 +28,17 @@ const parsearJsonColumna = (val: unknown): Record<string, unknown> => {
   return val as Record<string, unknown>;
 };
 
+let tablaPushVerificada = false;
+
 apkRouter.get('/ordenes', async (req, res) => {
   const idTecnico = String(req.query.id_tecnico || '').trim();
   const cuadrilla = String(req.query.cuadrilla || '').trim();
   const partner = String(req.query.partner || '').trim();
+  const diasHistorial = Math.min(180, Math.max(7, Number(req.query.dias_historial || 30) || 30));
+
+  if (!idTecnico && !cuadrilla) {
+    return res.json([]);
+  }
 
   try {
     const [rows] = await dbPool.query(
@@ -55,8 +62,13 @@ apkRouter.get('/ordenes', async (req, res) => {
           (? <> '' AND o.id_tecnico = ?)
           OR (? <> '' AND o.Cuadrilla = ? AND (? = '' OR o.Partner = ?))
         )
-      ORDER BY o.Fecha_Gestion DESC, o.IDoperacion DESC`,
-      [idTecnico, idTecnico, cuadrilla, cuadrilla, partner, partner]
+        AND (
+          o.H_Fin IS NULL
+          OR o.Fecha_Gestion >= DATE_SUB(CURDATE(), INTERVAL ? DAY)
+        )
+      ORDER BY o.Fecha_Gestion DESC, o.IDoperacion DESC
+      LIMIT 300`,
+      [idTecnico, idTecnico, cuadrilla, cuadrilla, partner, partner, diasHistorial]
     );
     res.json(rows);
   } catch (error) {
@@ -377,17 +389,20 @@ apkRouter.post('/push/registrar-token', async (req, res) => {
   }
 
   try {
-    await dbPool.query(
-      `CREATE TABLE IF NOT EXISTS dev_USER_PUSH_TOKENS (
-         id INT AUTO_INCREMENT PRIMARY KEY,
-         id_user VARCHAR(64) NOT NULL,
-         fcm_token VARCHAR(512) NOT NULL,
-         plataforma VARCHAR(24) NOT NULL DEFAULT 'android',
-         actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
-         UNIQUE KEY uq_user_token (id_user, fcm_token(255)),
-         KEY idx_user (id_user)
-       )`
-    );
+    if (!tablaPushVerificada) {
+      await dbPool.query(
+        `CREATE TABLE IF NOT EXISTS dev_USER_PUSH_TOKENS (
+           id INT AUTO_INCREMENT PRIMARY KEY,
+           id_user VARCHAR(64) NOT NULL,
+           fcm_token VARCHAR(512) NOT NULL,
+           plataforma VARCHAR(24) NOT NULL DEFAULT 'android',
+           actualizado_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+           UNIQUE KEY uq_user_token (id_user, fcm_token(255)),
+           KEY idx_user (id_user)
+         )`
+      );
+      tablaPushVerificada = true;
+    }
 
     await dbPool.query(
       `INSERT INTO dev_USER_PUSH_TOKENS (id_user, fcm_token, plataforma)

@@ -39,8 +39,12 @@ export const isNetworkError = (err: unknown): boolean => {
   );
 };
 
-const openDb = (): Promise<IDBDatabase> =>
-  new Promise((resolve, reject) => {
+let dbInstancePromise: Promise<IDBDatabase> | null = null;
+
+const openDb = (): Promise<IDBDatabase> => {
+  if (dbInstancePromise) return dbInstancePromise;
+
+  dbInstancePromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(DB_NAME, DB_VERSION);
     req.onupgradeneeded = () => {
       const db = req.result;
@@ -48,9 +52,25 @@ const openDb = (): Promise<IDBDatabase> =>
         db.createObjectStore(STORE_NAME, { keyPath: 'key' });
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error || new Error('No se pudo abrir IndexedDB'));
+    req.onsuccess = () => {
+      const db = req.result;
+      db.onversionchange = () => {
+        db.close();
+        dbInstancePromise = null;
+      };
+      db.onclose = () => {
+        dbInstancePromise = null;
+      };
+      resolve(db);
+    };
+    req.onerror = () => {
+      dbInstancePromise = null;
+      reject(req.error || new Error('No se pudo abrir IndexedDB'));
+    };
   });
+
+  return dbInstancePromise;
+};
 
 const runTx = async <T>(
   mode: IDBTransactionMode,
@@ -63,7 +83,6 @@ const runTx = async <T>(
     const req = fn(store);
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
-    tx.oncomplete = () => db.close();
   });
 };
 

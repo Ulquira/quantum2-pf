@@ -1,7 +1,7 @@
 // Etiqueta: Endpoint de autenticacion con emision de token JWT firmado para Web Admin y APK
 import { Router } from 'express';
 import { dbPool } from '../../config/db';
-import { firmarTokenJwt, verificarPassword } from '../../shared/authUtils';
+import { firmarTokenJwt, verificarPasswordAsync } from '../../shared/authUtils';
 
 export const authRouter = Router();
 
@@ -28,7 +28,7 @@ authRouter.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'Usuario no encontrado o inactivo' });
     }
 
-    const ok = verificarPassword(
+    const ok = await verificarPasswordAsync(
       clave,
       user.password_hash ? String(user.password_hash) : null,
       String(user.dni)

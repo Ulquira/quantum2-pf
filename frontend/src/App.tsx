@@ -1,18 +1,47 @@
-// Etiqueta: Enrutador raiz por sesion y Rol con react-router-dom (TECNICO -> APK | Resto -> Web)
-import React, { useState } from 'react';
+// Etiqueta: Enrutador raiz con Code Splitting (React.lazy) separando Web Admin y APK Movil
+import React, { Suspense, lazy, useState } from 'react';
 import { Navigate, Route, Routes, useNavigate } from 'react-router-dom';
 import { Sidebar } from './components/layout/Sidebar';
-import { ClientesView } from './features/clientes/components/ClientesView';
-import { OperacionesView } from './features/operaciones/components/OperacionesView';
-import { UsuariosView } from './features/usuarios/components/UsuariosView';
-import { ConfiguracionView } from './features/configuracion/components/ConfiguracionView';
-import { ZonasConfigView } from './features/configuracion/components/ZonasConfigView';
-import { LoginView } from './features/auth/components/LoginView';
-import { TecnicoApkView } from './features/tecnico-apk/components/TecnicoApkView';
 import type { SesionUsuario } from './features/auth/types/auth.types';
 import { queryClient } from './lib/queryClient';
 
+const LoginView = lazy(() =>
+  import('./features/auth/components/LoginView').then((m) => ({ default: m.LoginView }))
+);
+const TecnicoApkView = lazy(() =>
+  import('./features/tecnico-apk/components/TecnicoApkView').then((m) => ({
+    default: m.TecnicoApkView,
+  }))
+);
+const ClientesView = lazy(() =>
+  import('./features/clientes/components/ClientesView').then((m) => ({ default: m.ClientesView }))
+);
+const OperacionesView = lazy(() =>
+  import('./features/operaciones/components/OperacionesView').then((m) => ({
+    default: m.OperacionesView,
+  }))
+);
+const UsuariosView = lazy(() =>
+  import('./features/usuarios/components/UsuariosView').then((m) => ({ default: m.UsuariosView }))
+);
+const ConfiguracionView = lazy(() =>
+  import('./features/configuracion/components/ConfiguracionView').then((m) => ({
+    default: m.ConfiguracionView,
+  }))
+);
+const ZonasConfigView = lazy(() =>
+  import('./features/configuracion/components/ZonasConfigView').then((m) => ({
+    default: m.ZonasConfigView,
+  }))
+);
+
 const STORAGE_KEY = 'pf_sesion_activa';
+
+const LoaderVista: React.FC = () => (
+  <div className="flex items-center justify-center min-h-[40vh] text-xs font-medium text-slate-400">
+    Cargando módulo...
+  </div>
+);
 
 export const App: React.FC = () => {
   const navigate = useNavigate();
@@ -41,11 +70,19 @@ export const App: React.FC = () => {
   };
 
   if (!sesion) {
-    return <LoginView onLoginSuccess={manejarLogin} />;
+    return (
+      <Suspense fallback={<LoaderVista />}>
+        <LoginView onLoginSuccess={manejarLogin} />
+      </Suspense>
+    );
   }
 
   if (sesion.rol === 'TECNICO') {
-    return <TecnicoApkView usuario={sesion} onLogout={cerrarSesion} />;
+    return (
+      <Suspense fallback={<LoaderVista />}>
+        <TecnicoApkView usuario={sesion} onLogout={cerrarSesion} />
+      </Suspense>
+    );
   }
 
   const rutaPorDefecto = sesion.rol === 'PARTNER' ? '/operaciones' : '/clientes';
@@ -55,17 +92,19 @@ export const App: React.FC = () => {
       <Sidebar usuario={sesion} onLogout={cerrarSesion} />
 
       <main className="flex-1 min-w-0 w-full">
-        <Routes>
-          <Route
-            path="/clientes"
-            element={<ClientesView onOrdenProgramada={() => navigate('/operaciones')} />}
-          />
-          <Route path="/operaciones" element={<OperacionesView />} />
-          <Route path="/usuarios" element={<UsuariosView />} />
-          <Route path="/configuracion/zonas" element={<ZonasConfigView />} />
-          <Route path="/configuracion" element={<ConfiguracionView />} />
-          <Route path="*" element={<Navigate to={rutaPorDefecto} replace />} />
-        </Routes>
+        <Suspense fallback={<LoaderVista />}>
+          <Routes>
+            <Route
+              path="/clientes"
+              element={<ClientesView onOrdenProgramada={() => navigate('/operaciones')} />}
+            />
+            <Route path="/operaciones" element={<OperacionesView />} />
+            <Route path="/usuarios" element={<UsuariosView />} />
+            <Route path="/configuracion/zonas" element={<ZonasConfigView />} />
+            <Route path="/configuracion" element={<ConfiguracionView />} />
+            <Route path="*" element={<Navigate to={rutaPorDefecto} replace />} />
+          </Routes>
+        </Suspense>
       </main>
     </div>
   );

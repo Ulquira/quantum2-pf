@@ -123,6 +123,7 @@ export const OperacionesView: React.FC = () => {
         estado: filtroEstado,
         distrito: filtroDistrito,
         cuadrilla: filtroCuadrilla,
+        mesh: filtroMesh,
         soloUltima: soloUltimaVisita,
         fechaDesde,
         fechaHasta,
@@ -138,6 +139,7 @@ export const OperacionesView: React.FC = () => {
       if (filtroEstado !== 'TODOS') params.estado = filtroEstado;
       if (filtroDistrito !== 'TODOS') params.distrito = filtroDistrito;
       if (filtroCuadrilla !== 'TODOS') params.cuadrilla = filtroCuadrilla;
+      if (filtroMesh !== 'TODOS') params.mesh = filtroMesh;
       if (fechaDesde) params.fecha_desde = fechaDesde;
       if (fechaHasta) params.fecha_hasta = fechaHasta;
 

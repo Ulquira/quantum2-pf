@@ -10,5 +10,13 @@ build/
 repo-partes/
 codigo-fuente.xml
 
+# Evidencias locales y caches de compilacion Android
+backend/uploads/
+frontend/android/.gradle/
+frontend/android/build/
+frontend/android/app/build/
+frontend/android/gradle-error.txt
+frontend/public/*.ts
+
 # Copias de conflicto OneDrive
 *-DESKTOP-*

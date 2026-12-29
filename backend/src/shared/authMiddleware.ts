@@ -49,3 +49,14 @@ export const verificarTokenApi = (
 
   next();
 };
+
+export const requerirRoles =
+  (...rolesPermitidos: string[]) =>
+  (req: Request, res: Response, next: NextFunction): void => {
+    const rolUsuario = (req.usuarioAuth?.rol || '').trim().toUpperCase();
+    if (!rolUsuario || !rolesPermitidos.includes(rolUsuario)) {
+      res.status(403).json({ error: 'No cuenta con permisos para realizar esta acción.' });
+      return;
+    }
+    next();
+  };

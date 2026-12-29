@@ -237,7 +237,10 @@ export const sincronizarDistritosExistentes = async (
          Provincia,
          detalle_predio,
          datos_comerciales_xls
-       FROM dev_CLIENTES`
+       FROM dev_CLIENTES
+       WHERE Provincia IS NULL OR TRIM(Provincia) = ''
+          OR Departamento IS NULL OR TRIM(Departamento) = ''
+          OR tipo_vivienda IS NULL OR TRIM(tipo_vivienda) = ''`
     );
 
     for (const f of filasCli) {

@@ -12,19 +12,7 @@ export const clientesRouter = Router();
 const CLIENTES_FROM_ULTIMA_OP = `
   FROM dev_CLIENTES c
   LEFT JOIN dev_ZONAS_DISTRITO zd ON zd.distrito_norm = UPPER(TRIM(c.Distrito))
-  LEFT JOIN (
-    SELECT
-      valida_cod_pedido,
-      SUBSTRING_INDEX(
-        GROUP_CONCAT(IDoperacion ORDER BY es_ultimo_cod DESC, Conteo_Operaciones DESC SEPARATOR '||'),
-        '||',
-        1
-      ) AS ultima_id_op,
-      COUNT(*) AS total_ops
-    FROM dev_OPERACION
-    GROUP BY valida_cod_pedido
-  ) uo ON uo.valida_cod_pedido = c.valida_cod_pedido
-  LEFT JOIN dev_OPERACION o ON o.IDoperacion = uo.ultima_id_op
+  LEFT JOIN dev_OPERACION o ON o.valida_cod_pedido = c.valida_cod_pedido AND o.es_ultimo_cod = 1
 `;
 
 const CLIENTES_LIST_SELECT = `
@@ -44,8 +32,63 @@ const CLIENTES_LIST_SELECT = `
   o.Cuadrilla AS ultima_cuadrilla,
   o.Fecha_Gestion AS ultima_fecha_gestion,
   o.Tramo_Atencio AS ultimo_tramo,
-  COALESCE(uo.total_ops, o.Conteo_Operaciones, 0) AS total_visitas
+  COALESCE(o.Conteo_Operaciones, 0) AS total_visitas
 `;
+
+interface FiltrosClientesCache {
+  expiraMs: number;
+  data: {
+    distritos: string[];
+    estadosValidacion: string[];
+    estadosOperacion: string[];
+    zonas: string[];
+  };
+}
+
+let cacheFiltrosClientes: FiltrosClientesCache | null = null;
+
+export const invalidarCacheClientes = () => {
+  cacheFiltrosClientes = null;
+};
+
+const obtenerFiltrosClientes = async () => {
+  const ahora = Date.now();
+  if (cacheFiltrosClientes && cacheFiltrosClientes.expiraMs > ahora) {
+    return cacheFiltrosClientes.data;
+  }
+
+  const [[distRows], [valRows], [estOpRows], [zonasRows]] = await Promise.all([
+    dbPool.query(
+      "SELECT DISTINCT Distrito FROM dev_CLIENTES WHERE Distrito IS NOT NULL AND TRIM(Distrito) <> '' ORDER BY Distrito ASC"
+    ),
+    dbPool.query(
+      `SELECT DISTINCT UPPER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')))) AS estado_val
+       FROM dev_CLIENTES
+       WHERE JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion') IS NOT NULL
+       HAVING estado_val IS NOT NULL AND estado_val <> '' AND estado_val <> 'NULL'
+       ORDER BY estado_val ASC`
+    ),
+    dbPool.query(
+      `SELECT DISTINCT UPPER(TRIM(Estado)) AS estado_op
+       FROM dev_OPERACION
+       WHERE es_ultimo_cod = 1 AND Estado IS NOT NULL AND TRIM(Estado) <> ''
+       ORDER BY estado_op ASC`
+    ),
+    dbPool
+      .query('SELECT nombre FROM dev_ZONAS_CATALOGO ORDER BY nombre ASC')
+      .catch(() => [[]]),
+  ]);
+
+  const data = {
+    distritos: (distRows as { Distrito: string }[]).map((r) => r.Distrito),
+    estadosValidacion: (valRows as { estado_val: string }[]).map((r) => r.estado_val),
+    estadosOperacion: (estOpRows as { estado_op: string }[]).map((r) => r.estado_op),
+    zonas: (zonasRows as { nombre: string }[]).map((r) => r.nombre),
+  };
+
+  cacheFiltrosClientes = { data, expiraMs: ahora + 60_000 };
+  return data;
+};
 
 clientesRouter.get('/', async (req, res) => {
   const pageRaw = req.query.page;
@@ -56,10 +99,12 @@ clientesRouter.get('/', async (req, res) => {
 
   const q = String(req.query.q || '').trim();
   const distrito = String(req.query.distrito || '').trim();
+  const zona = String(req.query.zona || '').trim().toUpperCase();
+  const mesh = String(req.query.mesh || '').trim().toUpperCase();
   const validacion = String(req.query.validacion || '').trim().toUpperCase();
   const estado = String(req.query.estado || '').trim().toUpperCase();
-  const fechaDesde = String(req.query.fecha_desde || '').trim().slice(0, 10);
-  const fechaHasta = String(req.query.fecha_hasta || '').trim().slice(0, 10);
+  const fechaDesde = String(req.query.fecha_desde || req.query.desde || '').trim().slice(0, 10);
+  const fechaHasta = String(req.query.fecha_hasta || req.query.hasta || '').trim().slice(0, 10);
 
   const where: string[] = [];
   const params: unknown[] = [];
@@ -82,6 +127,25 @@ clientesRouter.get('/', async (req, res) => {
   if (distrito && distrito !== 'TODOS') {
     where.push('c.Distrito = ?');
     params.push(distrito);
+  }
+
+  if (zona && zona !== 'TODOS') {
+    const exprZona = "UPPER(COALESCE(NULLIF(TRIM(zd.zona), ''), NULLIF(TRIM(c.Zona), ''), ''))";
+    if (zona === 'SIN_ZONA') {
+      where.push(`${exprZona} = ''`);
+    } else {
+      where.push(`${exprZona} = ?`);
+      params.push(zona);
+    }
+  }
+
+  if (mesh && mesh !== 'TODOS') {
+    if (mesh === 'SIN MESH') {
+      where.push("(c.Mesh_modo IS NULL OR TRIM(c.Mesh_modo) = '' OR UPPER(TRIM(c.Mesh_modo)) = 'SIN MESH')");
+    } else {
+      where.push('UPPER(TRIM(c.Mesh_modo)) = ?');
+      params.push(mesh);
+    }
   }
 
   const exprValidacion =
@@ -114,13 +178,13 @@ clientesRouter.get('/', async (req, res) => {
   }
 
   if (fechaDesde) {
-    where.push('DATE(COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro)) >= ?');
-    params.push(fechaDesde);
+    where.push('COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro) >= ?');
+    params.push(`${fechaDesde} 00:00:00`);
   }
 
   if (fechaHasta) {
-    where.push('DATE(COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro)) <= ?');
-    params.push(fechaHasta);
+    where.push('COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro) <= ?');
+    params.push(`${fechaHasta} 23:59:59`);
   }
 
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
@@ -139,27 +203,9 @@ clientesRouter.get('/', async (req, res) => {
       return res.json(rows);
     }
 
-    const [[countRows], [distRows], [valRows], [estOpRows], [zonasRows]] = await Promise.all([
+    const [[countRows], filtros] = await Promise.all([
       dbPool.query(`SELECT COUNT(*) AS total ${CLIENTES_FROM_ULTIMA_OP} ${whereSql}`, params),
-      dbPool.query(
-        "SELECT DISTINCT Distrito FROM dev_CLIENTES WHERE Distrito IS NOT NULL AND TRIM(Distrito) <> '' ORDER BY Distrito ASC"
-      ),
-      dbPool.query(
-        `SELECT DISTINCT UPPER(TRIM(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')))) AS estado_val
-         FROM dev_CLIENTES
-         WHERE JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion') IS NOT NULL
-         HAVING estado_val IS NOT NULL AND estado_val <> '' AND estado_val <> 'NULL'
-         ORDER BY estado_val ASC`
-      ),
-      dbPool.query(
-        `SELECT DISTINCT UPPER(TRIM(Estado)) AS estado_op
-         FROM dev_OPERACION
-         WHERE es_ultimo_cod = 1 AND Estado IS NOT NULL AND TRIM(Estado) <> ''
-         ORDER BY estado_op ASC`
-      ),
-      dbPool
-        .query('SELECT nombre FROM dev_ZONAS_CATALOGO ORDER BY nombre ASC')
-        .catch(() => [[]]),
+      obtenerFiltrosClientes(),
     ]);
 
     const total = Number((countRows as { total: number }[])[0]?.total || 0);
@@ -171,12 +217,7 @@ clientesRouter.get('/', async (req, res) => {
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
       },
-      filtros: {
-        distritos: (distRows as { Distrito: string }[]).map((r) => r.Distrito),
-        estadosValidacion: (valRows as { estado_val: string }[]).map((r) => r.estado_val),
-        estadosOperacion: (estOpRows as { estado_op: string }[]).map((r) => r.estado_op),
-        zonas: (zonasRows as { nombre: string }[]).map((r) => r.nombre),
-      },
+      filtros,
     });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
@@ -342,7 +383,6 @@ clientesRouter.post('/importar', async (req, res) => {
       tipo_documento_recepcion: obtenerCampoXls(r, ['tipo_documento_recepcion']),
       num_recepcion: obtenerCampoXls(r, ['num_recepcion']),
       nom_recepcion: obtenerCampoXls(r, ['nom_recepcion']),
-      fila_original_completa: r,
     });
 
     const resumenGestion = JSON.stringify({
@@ -425,6 +465,7 @@ clientesRouter.post('/importar', async (req, res) => {
     }
 
     await conn.commit();
+    invalidarCacheClientes();
     res.json({ ok: true, importados: filasPreparadas.length });
   } catch (error) {
     await conn.rollback();

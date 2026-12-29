@@ -41,6 +41,24 @@ export const verificarPassword = (
   return crypto.timingSafeEqual(Buffer.from(key, 'hex'), Buffer.from(derived, 'hex'));
 };
 
+export const verificarPasswordAsync = (
+  plain: string,
+  hashGuardado: string | null,
+  dniFallback: string
+): Promise<boolean> => {
+  if (!hashGuardado) return Promise.resolve(plain === dniFallback);
+  if (!hashGuardado.includes(':')) return Promise.resolve(plain === hashGuardado);
+  const [salt, key] = hashGuardado.split(':');
+  return new Promise((resolve, reject) => {
+    crypto.scrypt(plain, salt, 64, (err, derivedKey) => {
+      if (err) return reject(err);
+      const bufKey = Buffer.from(key, 'hex');
+      if (bufKey.length !== derivedKey.length) return resolve(false);
+      resolve(crypto.timingSafeEqual(bufKey, derivedKey));
+    });
+  });
+};
+
 // Etiqueta: Emision de token JWT estandar RFC 7519 (HS256) sin librerias externas
 export const firmarTokenJwt = (
   datos: Omit<PayloadTokenJwt, 'iat' | 'exp'>

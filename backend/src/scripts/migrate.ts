@@ -33,9 +33,22 @@ const migrateClientes = async () => {
     console.log('[migrate] + Columna dev_CLIENTES.datos_comerciales_xls');
   }
 
+  const [colEstVal] = await dbPool.query("SHOW COLUMNS FROM dev_CLIENTES LIKE 'estado_validacion_norm'");
+  if (Array.isArray(colEstVal) && colEstVal.length === 0) {
+    await dbPool
+      .query(
+        `ALTER TABLE dev_CLIENTES
+         ADD COLUMN estado_validacion_norm VARCHAR(60)
+         GENERATED ALWAYS AS (UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), '')))) VIRTUAL`
+      )
+      .catch((e) => console.warn('[migrate] Aviso columna virtual estado_validacion_norm:', (e as Error).message));
+  }
+
   await ensureIndex('dev_CLIENTES', 'idx_clientes_fecha_registro', 'fecha_registro');
   await ensureIndex('dev_CLIENTES', 'idx_clientes_distrito', 'Distrito');
   await ensureIndex('dev_CLIENTES', 'idx_clientes_dni', 'dni_cliente');
+  await ensureIndex('dev_CLIENTES', 'idx_clientes_mesh', 'Mesh_modo');
+  await ensureIndex('dev_CLIENTES', 'idx_clientes_estado_val', 'estado_validacion_norm').catch(() => {});
 };
 
 const migrateOperacion = async () => {
@@ -90,6 +103,7 @@ const migrateOperacion = async () => {
   await ensureIndex('dev_OPERACION', 'idx_op_fecha_gestion', 'Fecha_Gestion, IDoperacion');
   await ensureIndex('dev_OPERACION', 'idx_op_ultimo_estado', 'es_ultimo_cod, Estado');
   await ensureIndex('dev_OPERACION', 'idx_op_valida_cod', 'valida_cod_pedido');
+  await ensureIndex('dev_OPERACION', 'idx_op_pedido_ultimo', 'valida_cod_pedido, es_ultimo_cod');
   await ensureIndex('dev_OPERACION', 'idx_op_tecnico', 'id_tecnico');
   await ensureIndex('dev_OPERACION', 'idx_op_cuadrilla', 'Cuadrilla');
 };

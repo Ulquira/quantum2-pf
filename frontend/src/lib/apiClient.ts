@@ -31,29 +31,42 @@ interface SesionLocalDetectada {
   token?: string;
 }
 
-// Etiqueta: Localiza la sesion activa en localStorage junto con su token JWT
+const PRIMARY_SESSION_KEY = 'pf_sesion_activa';
+
+const parsearSesionRaw = (key: string, raw: string | null): SesionLocalDetectada | null => {
+  if (!raw || !raw.startsWith('{')) return null;
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    if (typeof parsed.id_user === 'string' && typeof parsed.rol === 'string') {
+      return {
+        storageKey: key,
+        id_user: parsed.id_user,
+        nombres: typeof parsed.nombres === 'string' ? parsed.nombres : '',
+        apellidos: typeof parsed.apellidos === 'string' ? parsed.apellidos : '',
+        rol: parsed.rol,
+        token: typeof parsed.token === 'string' ? parsed.token : undefined,
+      };
+    }
+  } catch {
+    // Ignora entradas que no sean JSON de sesion
+  }
+  return null;
+};
+
+// Etiqueta: Lectura O(1) de la sesion activa en localStorage con fallback seguro
 const obtenerSesionAlmacenada = (): SesionLocalDetectada | null => {
   if (typeof window === 'undefined' || !window.localStorage) return null;
+  const directa = parsearSesionRaw(
+    PRIMARY_SESSION_KEY,
+    window.localStorage.getItem(PRIMARY_SESSION_KEY)
+  );
+  if (directa) return directa;
+
   for (let i = 0; i < window.localStorage.length; i++) {
     const key = window.localStorage.key(i);
-    if (!key) continue;
-    const raw = window.localStorage.getItem(key);
-    if (!raw || !raw.startsWith('{')) continue;
-    try {
-      const parsed = JSON.parse(raw) as Record<string, unknown>;
-      if (typeof parsed.id_user === 'string' && typeof parsed.rol === 'string') {
-        return {
-          storageKey: key,
-          id_user: parsed.id_user,
-          nombres: typeof parsed.nombres === 'string' ? parsed.nombres : '',
-          apellidos: typeof parsed.apellidos === 'string' ? parsed.apellidos : '',
-          rol: parsed.rol,
-          token: typeof parsed.token === 'string' ? parsed.token : undefined,
-        };
-      }
-    } catch {
-      // Ignora entradas que no sean JSON de sesion
-    }
+    if (!key || key === PRIMARY_SESSION_KEY) continue;
+    const encontrada = parsearSesionRaw(key, window.localStorage.getItem(key));
+    if (encontrada) return encontrada;
   }
   return null;
 };

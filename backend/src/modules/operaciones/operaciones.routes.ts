@@ -8,9 +8,52 @@ import {
   type AccionLogOperacion,
 } from '../../services/operacionLogService';
 import { notificarOrdenAsignadaPush } from '../../services/pushNotificationService';
+import { invalidarCacheClientes } from '../clientes/clientes.routes';
 import { zonasRouter } from '../zonas/zonas.routes';
 
 export const operacionesRouter = Router();
+
+let cacheSidebarResumen: { expiraMs: number; payload: unknown } | null = null;
+let cacheFiltrosOperaciones: {
+  expiraMs: number;
+  data: { distritos: string[]; cuadrillas: string[] };
+} | null = null;
+
+const invalidarCachesOperativos = () => {
+  cacheSidebarResumen = null;
+  cacheFiltrosOperaciones = null;
+  invalidarCacheClientes();
+};
+
+const obtenerFiltrosOperaciones = async () => {
+  const ahora = Date.now();
+  if (cacheFiltrosOperaciones && cacheFiltrosOperaciones.expiraMs > ahora) {
+    return cacheFiltrosOperaciones.data;
+  }
+
+  const [[distRows], [cuadRows]] = await Promise.all([
+    dbPool.query(
+      `SELECT DISTINCT c.Distrito
+       FROM dev_OPERACION o
+       INNER JOIN dev_CLIENTES c ON o.valida_cod_pedido = c.valida_cod_pedido
+       WHERE c.Distrito IS NOT NULL AND TRIM(c.Distrito) <> ''
+       ORDER BY c.Distrito ASC`
+    ),
+    dbPool.query(
+      `SELECT DISTINCT Cuadrilla
+       FROM dev_OPERACION
+       WHERE Cuadrilla IS NOT NULL AND TRIM(Cuadrilla) <> ''
+       ORDER BY Cuadrilla ASC`
+    ),
+  ]);
+
+  const data = {
+    distritos: (distRows as { Distrito: string }[]).map((r) => r.Distrito),
+    cuadrillas: (cuadRows as { Cuadrilla: string }[]).map((r) => r.Cuadrilla),
+  };
+  cacheFiltrosOperaciones = { data, expiraMs: ahora + 60_000 };
+  return data;
+};
 
 operacionesRouter.use('/zonas-control', zonasRouter);
 
@@ -192,6 +235,7 @@ operacionesRouter.post('/programar-lote', async (req, res) => {
     }
   }
 
+  if (programados.length > 0) invalidarCachesOperativos();
   res.json({
     ok: true,
     total_programados: programados.length,
@@ -352,6 +396,7 @@ operacionesRouter.post('/asignar-lote', async (req, res) => {
     }
   }
 
+  if (actualizados.length > 0) invalidarCachesOperativos();
   res.json({
     ok: true,
     total_actualizados: actualizados.length,
@@ -507,6 +552,7 @@ operacionesRouter.post('/programar', async (req, res) => {
     );
 
     await conn.commit();
+    invalidarCachesOperativos();
     res.json({ ok: true, IDoperacion: idOperacion, visita: nroVisita, affectedRows: result.affectedRows });
   } catch (error) {
     await conn.rollback();
@@ -516,28 +562,29 @@ operacionesRouter.post('/programar', async (req, res) => {
   }
 });
 
-// Etiqueta: Resumen consolidado para desplegables del Sidebar (Programacion, Operaciones y Usuarios)
+// Etiqueta: Resumen consolidado para desplegables del Sidebar con cache de 15s y JOIN indexado
 operacionesRouter.get('/resumen-sidebar', async (_req, res) => {
+  const ahora = Date.now();
+  if (cacheSidebarResumen && cacheSidebarResumen.expiraMs > ahora) {
+    return res.json(cacheSidebarResumen.payload);
+  }
+
   try {
-    const [[progRows], [opRows], [usrRows]] = await Promise.all([
+    const [[progRows], [valRows], [opRows], [usrRows]] = await Promise.all([
       dbPool.query(
         `SELECT
           COALESCE(UPPER(TRIM(o.Estado)), 'SIN_PROGRAMAR') AS estado,
           COUNT(*) AS total
          FROM dev_CLIENTES c
-         LEFT JOIN (
-           SELECT
-             valida_cod_pedido,
-             SUBSTRING_INDEX(
-               GROUP_CONCAT(IDoperacion ORDER BY es_ultimo_cod DESC, Conteo_Operaciones DESC SEPARATOR '||'),
-               '||',
-               1
-             ) AS ultima_id_op
-           FROM dev_OPERACION
-           GROUP BY valida_cod_pedido
-         ) uo ON uo.valida_cod_pedido = c.valida_cod_pedido
-         LEFT JOIN dev_OPERACION o ON o.IDoperacion = uo.ultima_id_op
+         LEFT JOIN dev_OPERACION o
+           ON o.valida_cod_pedido = c.valida_cod_pedido AND o.es_ultimo_cod = 1
          GROUP BY COALESCE(UPPER(TRIM(o.Estado)), 'SIN_PROGRAMAR')`
+      ),
+      dbPool.query(
+        `SELECT
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), ''))) LIKE '%APROBADO%' THEN 1 ELSE 0 END) AS aprobados,
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), ''))) NOT LIKE '%APROBADO%' THEN 1 ELSE 0 END) AS no_aprobados
+         FROM dev_CLIENTES`
       ),
       dbPool.query(
         `SELECT
@@ -600,11 +647,14 @@ operacionesRouter.get('/resumen-sidebar', async (_req, res) => {
     );
     const totalOperaciones = opLista.reduce((acc, r) => acc + r.total, 0);
 
+    const valResumen = (valRows as Record<string, number | null>[])[0] || {};
     const usrResumen = (usrRows as Record<string, number | null>[])[0] || {};
 
-    res.json({
+    const payload = {
       programacion: {
         total: totalClientes,
+        aprobados: Number(valResumen.aprobados || 0),
+        no_aprobados: Number(valResumen.no_aprobados || 0),
         sin_programar: sinProgramar,
         por_estado: progEstados,
       },
@@ -617,7 +667,10 @@ operacionesRouter.get('/resumen-sidebar', async (_req, res) => {
         tecnicos: Number(usrResumen.tecnicos || 0),
         otros: Number(usrResumen.otros || 0),
       },
-    });
+    };
+
+    cacheSidebarResumen = { payload, expiraMs: Date.now() + 15_000 };
+    res.json(payload);
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }
@@ -634,6 +687,7 @@ operacionesRouter.get('/', async (req, res) => {
   const estado = String(req.query.estado || '').trim();
   const distrito = String(req.query.distrito || '').trim();
   const cuadrilla = String(req.query.cuadrilla || '').trim();
+  const mesh = String(req.query.mesh || '').trim().toUpperCase();
   const soloUltima = req.query.solo_ultima === '1' || req.query.solo_ultima === 'true';
   const fechaDesde = String(req.query.fecha_desde || '').trim().slice(0, 10);
   const fechaHasta = String(req.query.fecha_hasta || '').trim().slice(0, 10);
@@ -728,7 +782,7 @@ operacionesRouter.get('/', async (req, res) => {
       return res.json(rows);
     }
 
-    const [[countRows], [resumenRows], [distRows], [cuadRows]] = await Promise.all([
+    const [[countRows], [resumenRows], filtros] = await Promise.all([
       dbPool.query(`SELECT COUNT(*) AS total ${fromJoinSql} ${whereSql}`, params),
       dbPool.query(
         `SELECT
@@ -741,19 +795,7 @@ operacionesRouter.get('/', async (req, res) => {
          ${whereBaseSql}`,
         paramsBase
       ),
-      dbPool.query(
-        `SELECT DISTINCT c.Distrito
-         FROM dev_OPERACION o
-         INNER JOIN dev_CLIENTES c ON o.valida_cod_pedido = c.valida_cod_pedido
-         WHERE c.Distrito IS NOT NULL AND TRIM(c.Distrito) <> ''
-         ORDER BY c.Distrito ASC`
-      ),
-      dbPool.query(
-        `SELECT DISTINCT Cuadrilla
-         FROM dev_OPERACION
-         WHERE Cuadrilla IS NOT NULL AND TRIM(Cuadrilla) <> ''
-         ORDER BY Cuadrilla ASC`
-      ),
+      obtenerFiltrosOperaciones(),
     ]);
 
     const total = Number((countRows as { total: number }[])[0]?.total || 0);
@@ -774,10 +816,7 @@ operacionesRouter.get('/', async (req, res) => {
         finalizadas: Number(kpi.finalizadas || 0),
         incidencias: Number(kpi.incidencias || 0),
       },
-      filtros: {
-        distritos: (distRows as { Distrito: string }[]).map((r) => r.Distrito),
-        cuadrillas: (cuadRows as { Cuadrilla: string }[]).map((r) => r.Cuadrilla),
-      },
+      filtros,
     });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
@@ -1075,6 +1114,7 @@ operacionesRouter.patch('/:id', async (req, res) => {
     }
 
     await conn.commit();
+    invalidarCachesOperativos();
 
     // Etiqueta: Disparo asincrono de notificacion Push FCM al asignar o reasignar cuadrilla/tecnico
     const huboNuevaAsignacion =

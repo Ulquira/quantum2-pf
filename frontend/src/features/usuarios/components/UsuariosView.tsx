@@ -99,7 +99,7 @@ export const UsuariosView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex flex-wrap items-center gap-4">
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Usuarios</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Usuarios</h1>
             <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
               {usuariosFiltrados.length}
             </span>
@@ -144,7 +144,7 @@ export const UsuariosView: React.FC = () => {
             className="pf-btn-secondary flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl disabled:opacity-40 text-xs font-semibold cursor-pointer"
           >
             <Download className="w-4 h-4" />
-            <span>Exportar CSV</span>
+            <span>Exportar</span>
           </button>
 
           <button

@@ -21,9 +21,12 @@ describe('storageService', () => {
   });
 
   it('buildPublicEvidenceUrl maps gcs:// and local:// to streaming endpoint and keeps legacy URLs', () => {
+    const getHeader = (name: string) =>
+      name.toLowerCase() === 'host' ? 'localhost:4000' : undefined;
     const fakeReq = {
       protocol: 'http',
-      get: (header: string) => (header === 'host' ? 'localhost:4000' : undefined),
+      get: getHeader,
+      header: getHeader,
     } as unknown as Request;
 
     assert.equal(
@@ -37,6 +40,23 @@ describe('storageService', () => {
     assert.equal(
       buildPublicEvidenceUrl(fakeReq, 9, 'data:image/jpeg;base64,abc'),
       'data:image/jpeg;base64,abc'
+    );
+
+    const getForwardedHeader = (name: string) => {
+      const key = name.toLowerCase();
+      if (key === 'host') return 'quantum-api.run.app';
+      if (key === 'x-forwarded-proto') return 'https, http';
+      return undefined;
+    };
+    const fakeProxiedReq = {
+      protocol: 'http',
+      get: getForwardedHeader,
+      header: getForwardedHeader,
+    } as unknown as Request;
+
+    assert.equal(
+      buildPublicEvidenceUrl(fakeProxiedReq, 12, 'gcs://evidencias/OP-2/CTO/img.jpg'),
+      'https://quantum-api.run.app/api/apk/evidencias/12/archivo'
     );
   });
 });

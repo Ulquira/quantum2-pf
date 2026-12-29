@@ -1,6 +1,7 @@
-// Etiqueta: Barra superior homologada de Operaciones con buscador, Estado arriba y rango Desde - Hasta
-import React from 'react';
+// Etiqueta: Barra superior homologada de Operaciones con buscador, Estado multiseleccion y rango Desde - Hasta
+import React, { useMemo } from 'react';
 import { Search, X } from 'lucide-react';
+import { FiltroSelectMulti } from '../../../components/ui/FiltroSelectMulti';
 
 interface Props {
   busqueda: string;
@@ -33,6 +34,11 @@ export const OperacionesFiltrosBar: React.FC<Props> = ({
   hayFiltrosColumna,
   onLimpiar,
 }) => {
+  const opcionesEstado = useMemo(
+    () => estadosDisponibles.map((est) => ({ value: est, label: est })),
+    [estadosDisponibles]
+  );
+
   const hayFiltros =
     busqueda !== '' ||
     filtroEstado !== 'TODOS' ||
@@ -54,21 +60,16 @@ export const OperacionesFiltrosBar: React.FC<Props> = ({
         />
       </div>
 
-      <select
-        value={filtroEstado}
-        onChange={(e) => onEstadoChange(e.target.value)}
-        className="pf-input px-3 py-2 text-xs font-semibold text-slate-800"
-      >
-        <option value="TODOS">Estado: Todos</option>
-        {estadosDisponibles.map((est) => (
-          <option key={est} value={est}>
-            {est}
-          </option>
-        ))}
-      </select>
+      <FiltroSelectMulti
+        prefijo="Estado"
+        etiquetaTodos="Todos"
+        valor={filtroEstado}
+        opciones={opcionesEstado}
+        onChange={onEstadoChange}
+      />
 
       <div className="flex items-center gap-1.5 border border-slate-200 rounded-[10px] px-2.5 py-1.5 bg-slate-50/70">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Desde</span>
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.04em]">Desde</span>
         <input
           type="date"
           value={fechaDesde}
@@ -76,7 +77,7 @@ export const OperacionesFiltrosBar: React.FC<Props> = ({
           className="text-xs font-mono bg-transparent text-slate-800 focus:outline-none"
         />
         <span className="text-slate-300">|</span>
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Hasta</span>
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.04em]">Hasta</span>
         <input
           type="date"
           value={fechaHasta}

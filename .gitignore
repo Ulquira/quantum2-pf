@@ -16,6 +16,8 @@ frontend/android/.gradle/
 frontend/android/build/
 frontend/android/app/build/
 frontend/android/gradle-error.txt
+*.apk
+*.aab
 frontend/public/*.ts
 
 # Copias de conflicto OneDrive

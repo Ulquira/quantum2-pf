@@ -1,6 +1,7 @@
-// Etiqueta: Barra superior de filtros con buscador, Validacion y rango de fechas
-import React from 'react';
+// Etiqueta: Barra superior de filtros con buscador, Validacion multiseleccion y rango de fechas
+import React, { useMemo } from 'react';
 import { Search, X } from 'lucide-react';
+import { FiltroSelectMulti } from '../../../components/ui/FiltroSelectMulti';
 
 interface Props {
   busqueda: string;
@@ -29,6 +30,19 @@ export const ClientesFiltrosBar: React.FC<Props> = ({
   hayFiltrosColumna,
   onLimpiar,
 }) => {
+  const opcionesValidacion = useMemo(() => {
+    const base = [
+      { value: 'APROBADOS', label: 'Aprobados (General)' },
+      { value: 'NO_APROBADOS', label: 'No aprobados' },
+    ];
+    const clavesBase = new Set(base.map((b) => b.value));
+    const extras = estadosValidacion
+      .map((ev) => ev.trim())
+      .filter((ev) => ev && !clavesBase.has(ev.toUpperCase()))
+      .map((ev) => ({ value: ev, label: ev }));
+    return [...base, ...extras];
+  }, [estadosValidacion]);
+
   const hayFiltros =
     busqueda !== '' ||
     filtroValidacion !== 'TODOS' ||
@@ -49,21 +63,16 @@ export const ClientesFiltrosBar: React.FC<Props> = ({
         />
       </div>
 
-      <select
-        value={filtroValidacion}
-        onChange={(e) => onValidacionChange(e.target.value)}
-        className="pf-input px-3 py-2 text-xs font-semibold text-slate-800"
-      >
-        <option value="TODOS">Validación: Todas</option>
-        {estadosValidacion.map((ev) => (
-          <option key={ev} value={ev}>
-            {ev}
-          </option>
-        ))}
-      </select>
+      <FiltroSelectMulti
+        prefijo="Validación"
+        etiquetaTodos="Todas"
+        valor={filtroValidacion}
+        opciones={opcionesValidacion}
+        onChange={onValidacionChange}
+      />
 
       <div className="flex items-center gap-1.5 border border-slate-200 rounded-[10px] px-2.5 py-1.5 bg-slate-50/70">
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Desde</span>
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.04em]">Desde</span>
         <input
           type="date"
           value={fechaDesde}
@@ -71,7 +80,7 @@ export const ClientesFiltrosBar: React.FC<Props> = ({
           className="text-xs font-mono bg-transparent text-slate-800 focus:outline-none"
         />
         <span className="text-slate-300">|</span>
-        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider">Hasta</span>
+        <span className="text-[10px] font-bold text-slate-400 uppercase tracking-[0.04em]">Hasta</span>
         <input
           type="date"
           value={fechaHasta}

@@ -50,7 +50,7 @@ export const ConfiguracionView: React.FC = () => {
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div>
           <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Configuración</h1>
+            <h1 className="text-2xl font-bold text-slate-900">Configuración</h1>
             <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
               {itemsFiltrados.length}
             </span>

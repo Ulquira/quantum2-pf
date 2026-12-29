@@ -9,6 +9,19 @@ import {
 
 export const clientesRouter = Router();
 
+const parsearParamMulti = (raw: unknown): string[] => {
+  if (typeof raw !== 'string' && !Array.isArray(raw)) return [];
+  const texto = Array.isArray(raw) ? raw.join(',') : raw;
+  return Array.from(
+    new Set(
+      texto
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => Boolean(item) && item.toUpperCase() !== 'TODOS')
+    )
+  );
+};
+
 const CLIENTES_FROM_ULTIMA_OP = `
   FROM dev_CLIENTES c
   LEFT JOIN dev_ZONAS_DISTRITO zd ON zd.distrito_norm = UPPER(TRIM(c.Distrito))
@@ -98,11 +111,11 @@ clientesRouter.get('/', async (req, res) => {
   const offset = (page - 1) * limit;
 
   const q = String(req.query.q || '').trim();
-  const distrito = String(req.query.distrito || '').trim();
-  const zona = String(req.query.zona || '').trim().toUpperCase();
-  const mesh = String(req.query.mesh || '').trim().toUpperCase();
-  const validacion = String(req.query.validacion || '').trim().toUpperCase();
-  const estado = String(req.query.estado || '').trim().toUpperCase();
+  const distritos = parsearParamMulti(req.query.distrito);
+  const zonas = parsearParamMulti(req.query.zona).map((z) => z.toUpperCase());
+  const meshes = parsearParamMulti(req.query.mesh).map((m) => m.toUpperCase());
+  const validaciones = parsearParamMulti(req.query.validacion).map((v) => v.toUpperCase());
+  const estados = parsearParamMulti(req.query.estado).map((e) => e.toUpperCase());
   const fechaDesde = String(req.query.fecha_desde || req.query.desde || '').trim().slice(0, 10);
   const fechaHasta = String(req.query.fecha_hasta || req.query.hasta || '').trim().slice(0, 10);
 
@@ -124,56 +137,94 @@ clientesRouter.get('/', async (req, res) => {
     params.push(like, like, like, like, like, like, like, like);
   }
 
-  if (distrito && distrito !== 'TODOS') {
-    where.push('c.Distrito = ?');
-    params.push(distrito);
+  if (distritos.length > 0) {
+    where.push('c.Distrito IN (?)');
+    params.push(distritos);
   }
 
-  if (zona && zona !== 'TODOS') {
+  if (zonas.length > 0) {
     const exprZona = "UPPER(COALESCE(NULLIF(TRIM(zd.zona), ''), NULLIF(TRIM(c.Zona), ''), ''))";
-    if (zona === 'SIN_ZONA') {
-      where.push(`${exprZona} = ''`);
-    } else {
-      where.push(`${exprZona} = ?`);
-      params.push(zona);
+    const incluyeSinZona = zonas.includes('SIN_ZONA');
+    const zonasConNombre = zonas.filter((z) => z !== 'SIN_ZONA');
+    const subclausulas: string[] = [];
+    if (incluyeSinZona) {
+      subclausulas.push(`${exprZona} = ''`);
+    }
+    if (zonasConNombre.length > 0) {
+      subclausulas.push(`${exprZona} IN (?)`);
+      params.push(zonasConNombre);
+    }
+    if (subclausulas.length > 0) {
+      where.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
-  if (mesh && mesh !== 'TODOS') {
-    if (mesh === 'SIN MESH') {
-      where.push("(c.Mesh_modo IS NULL OR TRIM(c.Mesh_modo) = '' OR UPPER(TRIM(c.Mesh_modo)) = 'SIN MESH')");
-    } else {
-      where.push('UPPER(TRIM(c.Mesh_modo)) = ?');
-      params.push(mesh);
+  if (meshes.length > 0) {
+    const incluyeSinMesh = meshes.includes('SIN MESH');
+    const meshesOtros = meshes.filter((m) => m !== 'SIN MESH');
+    const subclausulas: string[] = [];
+    if (incluyeSinMesh) {
+      subclausulas.push(
+        "(c.Mesh_modo IS NULL OR TRIM(c.Mesh_modo) = '' OR UPPER(TRIM(c.Mesh_modo)) = 'SIN MESH')"
+      );
+    }
+    if (meshesOtros.length > 0) {
+      subclausulas.push('UPPER(TRIM(c.Mesh_modo)) IN (?)');
+      params.push(meshesOtros);
+    }
+    if (subclausulas.length > 0) {
+      where.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
   const exprValidacion =
     "UPPER(TRIM(COALESCE(JSON_UNQUOTE(JSON_EXTRACT(datos_comerciales_xls, '$.estado_validacion')), '')))";
 
-  if (validacion && validacion !== 'TODOS') {
-    if (validacion === 'APROBADOS') {
-      where.push(`${exprValidacion} LIKE '%APROBADO%'`);
-    } else if (validacion === 'NO_APROBADOS') {
-      where.push(`${exprValidacion} NOT LIKE '%APROBADO%'`);
-    } else {
-      where.push(`${exprValidacion} = ?`);
-      params.push(validacion);
+  if (validaciones.length > 0) {
+    const subclausulas: string[] = [];
+    if (validaciones.includes('APROBADOS')) {
+      subclausulas.push(`${exprValidacion} LIKE '%APROBADO%'`);
+    }
+    if (validaciones.includes('NO_APROBADOS')) {
+      subclausulas.push(`${exprValidacion} NOT LIKE '%APROBADO%'`);
+    }
+    const validacionesConcretas = validaciones.filter(
+      (v) => v !== 'APROBADOS' && v !== 'NO_APROBADOS'
+    );
+    if (validacionesConcretas.length > 0) {
+      subclausulas.push(`${exprValidacion} IN (?)`);
+      params.push(validacionesConcretas);
+    }
+    if (subclausulas.length > 0) {
+      where.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
-  if (estado && estado !== 'TODOS') {
-    if (estado === 'SIN_PROGRAMAR') {
-      where.push('o.IDoperacion IS NULL');
-    } else if (estado === 'PROGRAMADO_CUALQUIERA') {
-      where.push('o.IDoperacion IS NOT NULL');
-    } else if (estado === 'EN_GESTION') {
-      where.push(
+  if (estados.length > 0) {
+    const subclausulas: string[] = [];
+    if (estados.includes('SIN_PROGRAMAR')) {
+      subclausulas.push('o.IDoperacion IS NULL');
+    }
+    if (estados.includes('PROGRAMADO_CUALQUIERA')) {
+      subclausulas.push('o.IDoperacion IS NOT NULL');
+    }
+    if (estados.includes('EN_GESTION')) {
+      subclausulas.push(
         "UPPER(COALESCE(o.Estado, '')) IN ('PENDIENTE', 'PROGRAMADO', 'EN CAMINO', 'EN PROCESO', 'REGESTION')"
       );
-    } else {
-      where.push("UPPER(TRIM(COALESCE(o.Estado, ''))) = ?");
-      params.push(estado);
+    }
+    const estadosConcretos = estados.filter(
+      (e) =>
+        e !== 'SIN_PROGRAMAR' &&
+        e !== 'PROGRAMADO_CUALQUIERA' &&
+        e !== 'EN_GESTION'
+    );
+    if (estadosConcretos.length > 0) {
+      subclausulas.push("UPPER(TRIM(COALESCE(o.Estado, ''))) IN (?)");
+      params.push(estadosConcretos);
+    }
+    if (subclausulas.length > 0) {
+      where.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 

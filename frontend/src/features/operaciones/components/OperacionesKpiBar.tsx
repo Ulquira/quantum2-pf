@@ -1,6 +1,7 @@
 // Etiqueta: Tira superior de tarjetas KPI operativas con filtro rapido por estado
 import React from 'react';
 import { Activity, AlertTriangle, CheckCircle2, Clock } from 'lucide-react';
+import { parsearFiltroMulti } from '../../../utils/filtroMulti';
 
 export interface ResumenOperacionesKpi {
   total: number;
@@ -71,7 +72,8 @@ export const OperacionesKpiBar: React.FC<Props> = ({
     <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
       {tarjetas.map((t) => {
         const Icon = t.icon;
-        const activa = filtroEstado === t.id;
+        const estadosSeleccionados = parsearFiltroMulti(filtroEstado);
+        const activa = estadosSeleccionados.length === 1 && estadosSeleccionados[0] === t.id;
         return (
           <button
             key={t.id}

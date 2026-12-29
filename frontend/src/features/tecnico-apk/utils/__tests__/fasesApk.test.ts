@@ -35,7 +35,7 @@ describe('APK phases & validation rules', () => {
 
     const fail = validarFaseCompleta(faseCto, [], emptyCampos);
     assert.equal(fail.ok, false);
-    assert.deepEqual(fail.faltantes, ['4 foto(s)', 'CTO', 'Puerto', 'Potencia RX CTO']);
+    assert.deepEqual(fail.faltantes, ['CTO', 'Puerto', 'RX CTO', 'Metraje > 0', '4 fotos']);
 
     const evidenciasCompletas = faseCto.tareasFoto.map((t) => ({
       seccion: 'CTO' as const,
@@ -43,11 +43,26 @@ describe('APK phases & validation rules', () => {
       url_archivo: 'http://localhost:4000/api/apk/evidencias/1/archivo',
     }));
 
+    const outOfRange = validarFaseCompleta(faseCto, evidenciasCompletas, {
+      ...emptyCampos,
+      ctoUso: 'CTO-01',
+      puerto: '20',
+      rxCto: '-40',
+      metraje: '0',
+    });
+    assert.equal(outOfRange.ok, false);
+    assert.deepEqual(outOfRange.faltantes, [
+      'Puerto (1-16)',
+      'RX CTO (-35 a -5 dBm)',
+      'Metraje > 0',
+    ]);
+
     const pass = validarFaseCompleta(faseCto, evidenciasCompletas, {
       ...emptyCampos,
       ctoUso: 'CTO-01',
       puerto: '4',
       rxCto: '-18.5',
+      metraje: '45',
     });
     assert.equal(pass.ok, true);
     assert.deepEqual(pass.faltantes, []);

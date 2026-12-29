@@ -14,6 +14,19 @@ import { zonasRouter } from '../zonas/zonas.routes';
 
 export const operacionesRouter = Router();
 
+const parsearParamMulti = (raw: unknown): string[] => {
+  if (typeof raw !== 'string' && !Array.isArray(raw)) return [];
+  const texto = Array.isArray(raw) ? raw.join(',') : raw;
+  return Array.from(
+    new Set(
+      texto
+        .split(',')
+        .map((item) => item.trim())
+        .filter((item) => Boolean(item) && item.toUpperCase() !== 'TODOS')
+    )
+  );
+};
+
 let cacheSidebarResumen: { expiraMs: number; payload: unknown } | null = null;
 let cacheFiltrosOperaciones: {
   expiraMs: number;
@@ -911,10 +924,10 @@ operacionesRouter.get('/', async (req, res) => {
   const offset = (page - 1) * limit;
 
   const q = String(req.query.q || '').trim();
-  const estado = String(req.query.estado || '').trim();
-  const distrito = String(req.query.distrito || '').trim();
-  const cuadrilla = String(req.query.cuadrilla || '').trim();
-  const mesh = String(req.query.mesh || '').trim().toUpperCase();
+  const estados = parsearParamMulti(req.query.estado);
+  const distritos = parsearParamMulti(req.query.distrito);
+  const cuadrillas = parsearParamMulti(req.query.cuadrilla);
+  const meshes = parsearParamMulti(req.query.mesh).map((m) => m.toUpperCase());
   const soloUltima = req.query.solo_ultima === '1' || req.query.solo_ultima === 'true';
   const fechaDesde = String(req.query.fecha_desde || '').trim().slice(0, 10);
   const fechaHasta = String(req.query.fecha_hasta || '').trim().slice(0, 10);
@@ -939,26 +952,42 @@ operacionesRouter.get('/', async (req, res) => {
     paramsBase.push(like, like, like, like, like, like);
   }
 
-  if (distrito && distrito !== 'TODOS') {
-    whereBase.push('c.Distrito = ?');
-    paramsBase.push(distrito);
+  if (distritos.length > 0) {
+    whereBase.push('c.Distrito IN (?)');
+    paramsBase.push(distritos);
   }
 
-  if (cuadrilla && cuadrilla !== 'TODOS') {
-    if (cuadrilla === 'SIN_CUADRILLA') {
-      whereBase.push("(o.Cuadrilla IS NULL OR TRIM(o.Cuadrilla) = '')");
-    } else {
-      whereBase.push('o.Cuadrilla = ?');
-      paramsBase.push(cuadrilla);
+  if (cuadrillas.length > 0) {
+    const incluyeSinCuadrilla = cuadrillas.some((c) => c.toUpperCase() === 'SIN_CUADRILLA');
+    const cuadrillasConNombre = cuadrillas.filter((c) => c.toUpperCase() !== 'SIN_CUADRILLA');
+    const subclausulas: string[] = [];
+    if (incluyeSinCuadrilla) {
+      subclausulas.push("(o.Cuadrilla IS NULL OR TRIM(o.Cuadrilla) = '')");
+    }
+    if (cuadrillasConNombre.length > 0) {
+      subclausulas.push('o.Cuadrilla IN (?)');
+      paramsBase.push(cuadrillasConNombre);
+    }
+    if (subclausulas.length > 0) {
+      whereBase.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
-  if (mesh && mesh !== 'TODOS') {
-    if (mesh === 'SIN MESH') {
-      whereBase.push("(c.Mesh_modo IS NULL OR TRIM(c.Mesh_modo) = '' OR UPPER(TRIM(c.Mesh_modo)) = 'SIN MESH')");
-    } else {
-      whereBase.push('UPPER(TRIM(c.Mesh_modo)) = ?');
-      paramsBase.push(mesh);
+  if (meshes.length > 0) {
+    const incluyeSinMesh = meshes.includes('SIN MESH');
+    const meshesOtros = meshes.filter((m) => m !== 'SIN MESH');
+    const subclausulas: string[] = [];
+    if (incluyeSinMesh) {
+      subclausulas.push(
+        "(c.Mesh_modo IS NULL OR TRIM(c.Mesh_modo) = '' OR UPPER(TRIM(c.Mesh_modo)) = 'SIN MESH')"
+      );
+    }
+    if (meshesOtros.length > 0) {
+      subclausulas.push('UPPER(TRIM(c.Mesh_modo)) IN (?)');
+      paramsBase.push(meshesOtros);
+    }
+    if (subclausulas.length > 0) {
+      whereBase.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
@@ -975,9 +1004,9 @@ operacionesRouter.get('/', async (req, res) => {
   const where = [...whereBase];
   const params = [...paramsBase];
 
-  if (estado && estado !== 'TODOS') {
-    where.push('o.Estado = ?');
-    params.push(estado);
+  if (estados.length > 0) {
+    where.push('o.Estado IN (?)');
+    params.push(estados);
   }
 
   const whereBaseSql = whereBase.length > 0 ? `WHERE ${whereBase.join(' AND ')}` : '';

@@ -238,7 +238,7 @@ export const ClientesView: React.FC<Props> = () => {
     <div className="p-6 space-y-5 w-full">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Programación</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Programación</h1>
           <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
             {total}
           </span>
@@ -259,12 +259,12 @@ export const ClientesView: React.FC<Props> = () => {
             onClick={exportarCsvActual}
             className="pf-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold cursor-pointer"
           >
-            <Download className="w-3.5 h-3.5" /> Exportar CSV
+            <Download className="w-3.5 h-3.5" /> Exportar
           </button>
 
           <label className="pf-btn-primary inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold cursor-pointer">
             <Upload className="w-3.5 h-3.5" />
-            {importando ? 'Importando...' : 'Importar Excel'}
+            {importando ? 'Importando...' : 'Importar'}
             <input
               type="file"
               accept=".xlsx,.xls,.csv"

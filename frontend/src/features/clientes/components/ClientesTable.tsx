@@ -8,6 +8,7 @@ import {
   obtenerResumenCliente,
 } from '../utils/clienteJson';
 import { ColumnaFiltroHeader } from './ColumnaFiltroHeader';
+import { coincideFiltroMulti } from '../../../utils/filtroMulti';
 
 interface Props {
   clientes: ClienteUnico[];
@@ -120,14 +121,9 @@ export const ClientesTable: React.FC<Props> = ({
   const clientesVisibles = useMemo(
     () =>
       clientes.filter((c) => {
-        const okMesh = filtroMesh === 'TODOS' || obtenerModoMeshCliente(c) === filtroMesh;
+        const okMesh = coincideFiltroMulti(filtroMesh, obtenerModoMeshCliente(c));
         const zonaCli = (c.Zona || '').trim().toUpperCase();
-        const okZona =
-          filtroZona === 'TODOS'
-            ? true
-            : filtroZona === 'SIN_ZONA'
-            ? !zonaCli
-            : zonaCli === filtroZona;
+        const okZona = coincideFiltroMulti(filtroZona, zonaCli, 'SIN_ZONA');
         return okMesh && okZona;
       }),
     [clientes, filtroMesh, filtroZona]
@@ -159,8 +155,8 @@ export const ClientesTable: React.FC<Props> = ({
     <div className="pf-card overflow-x-auto">
       <table className="w-full text-left border-collapse text-[13px]">
         <thead>
-          <tr className="border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400 bg-slate-50/80">
-            <th className="py-3 pl-4 pr-2 w-9">
+          <tr className="border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-[0.04em] text-slate-500 bg-slate-50/80">
+            <th className="py-3.5 pl-4 pr-2 w-9 whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={todosMarcados}
@@ -170,10 +166,10 @@ export const ClientesTable: React.FC<Props> = ({
                 className="accent-[#D80319] cursor-pointer"
               />
             </th>
-            <th className="py-3 px-4">Pedido</th>
-            <th className="py-3 px-4">Agenda</th>
-            <th className="py-3 px-4">Cliente / DNI</th>
-            <th className="py-3 px-4">
+            <th className="py-3.5 px-4 whitespace-nowrap">Pedido</th>
+            <th className="py-3.5 px-4 whitespace-nowrap">Agenda</th>
+            <th className="py-3.5 px-4 whitespace-nowrap">Cliente / DNI</th>
+            <th className="py-3.5 px-4 whitespace-nowrap">
               <ColumnaFiltroHeader
                 titulo="Distrito"
                 valor={filtroDistrito}
@@ -181,7 +177,7 @@ export const ClientesTable: React.FC<Props> = ({
                 onChange={onDistritoChange}
               />
             </th>
-            <th className="py-3 px-4">
+            <th className="py-3.5 px-4 whitespace-nowrap">
               <ColumnaFiltroHeader
                 titulo="Zona"
                 valor={filtroZona}
@@ -189,7 +185,7 @@ export const ClientesTable: React.FC<Props> = ({
                 onChange={onZonaChange}
               />
             </th>
-            <th className="py-3 px-4">
+            <th className="py-3.5 px-4 whitespace-nowrap">
               <ColumnaFiltroHeader
                 titulo="Plan / Mesh"
                 valor={filtroMesh}
@@ -197,8 +193,8 @@ export const ClientesTable: React.FC<Props> = ({
                 onChange={onMeshChange}
               />
             </th>
-            <th className="py-3 px-4">Comentario / Validador</th>
-            <th className="py-3 px-4">
+            <th className="py-3.5 px-4 whitespace-nowrap">Comentario / Validador</th>
+            <th className="py-3.5 px-4 whitespace-nowrap">
               <ColumnaFiltroHeader
                 titulo="Último Estado"
                 valor={filtroEstado}
@@ -206,7 +202,7 @@ export const ClientesTable: React.FC<Props> = ({
                 onChange={onEstadoChange}
               />
             </th>
-            <th className="py-3 px-4 text-right">Acción</th>
+            <th className="py-3.5 px-4 text-right whitespace-nowrap">Acción</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -260,7 +256,7 @@ export const ClientesTable: React.FC<Props> = ({
                       ? 'Clic para marcar · Shift + clic para marcar rango'
                       : undefined
                   }
-                  className={`py-3.5 px-3.5 w-12 select-none ${
+                  className={`py-4 px-3.5 w-12 select-none ${
                     esAprobado && !esFinalizado && !enCampo ? 'cursor-pointer' : 'cursor-not-allowed'
                   }`}
                 >
@@ -276,32 +272,38 @@ export const ClientesTable: React.FC<Props> = ({
                   )}
                 </td>
 
-                <td className="py-3.5 px-4 font-mono tabular-nums font-semibold text-slate-900 whitespace-nowrap">
+                <td className="py-4 px-4 font-mono tabular-nums tracking-[0.02em] font-semibold text-slate-900 whitespace-nowrap">
                   {c.valida_cod_pedido}
                 </td>
 
-                <td className="py-3.5 px-4 whitespace-nowrap tabular-nums">
-                  <div className="font-mono font-semibold text-slate-800 text-xs">{fechaMostrar}</div>
+                <td className="py-4 px-4 whitespace-nowrap tabular-nums space-y-0.5">
+                  <div className="font-mono font-semibold text-slate-800 text-xs tracking-[0.02em]">
+                    {fechaMostrar}
+                  </div>
                   {tramoMostrar && (
-                    <div className="text-[11px] font-mono text-slate-400">{tramoMostrar}</div>
+                    <div className="text-[11px] font-mono text-slate-400 tracking-[0.02em]">
+                      {tramoMostrar}
+                    </div>
                   )}
                 </td>
 
-                <td className="py-3.5 px-4">
-                  <div className="font-semibold text-slate-900">{c.nom_cliente}</div>
-                  <div className="text-xs text-slate-500 font-mono tabular-nums">
+                <td className="py-4 px-4 min-w-[210px] space-y-0.5">
+                  <div className="text-[13.5px] font-semibold text-slate-900 leading-snug tracking-[0.01em]">
+                    {c.nom_cliente}
+                  </div>
+                  <div className="text-xs text-slate-500 font-mono tabular-nums tracking-[0.025em]">
                     {c.dni_cliente}
                     {c.telefono ? ` · ${c.telefono}` : ''}
                   </div>
                 </td>
 
-                <td className="py-3.5 px-4 font-semibold text-slate-700 text-xs whitespace-nowrap">
+                <td className="py-4 px-4 font-semibold text-slate-700 text-xs whitespace-nowrap tracking-[0.01em]">
                   {c.Distrito}
                 </td>
 
-                <td className="py-3.5 px-4 whitespace-nowrap">
+                <td className="py-4 px-4 whitespace-nowrap">
                   {zonaActual ? (
-                    <span className="inline-flex items-center px-2.5 py-0.5 rounded-md text-[11px] font-bold bg-slate-900/6 text-slate-800 border border-slate-200/80">
+                    <span className="inline-flex items-center px-2.5 py-1 rounded-md text-[11px] font-semibold tracking-[0.02em] leading-none bg-slate-900/6 text-slate-800 border border-slate-200/80">
                       {zonaActual}
                     </span>
                   ) : (
@@ -309,15 +311,15 @@ export const ClientesTable: React.FC<Props> = ({
                   )}
                 </td>
 
-                <td className="py-3.5 px-4 min-w-[180px]">
+                <td className="py-4 px-4 min-w-[180px] space-y-1">
                   <div
-                    className="text-xs font-medium text-slate-700 line-clamp-1"
+                    className="text-xs font-medium text-slate-700 line-clamp-1 leading-snug"
                     title={c.Paquete || c.Campaña || ''}
                   >
                     {c.Paquete || c.Campaña || '-'}
                   </div>
                   <span
-                    className={`inline-flex mt-0.5 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    className={`inline-flex px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-[0.02em] leading-none ${
                       modoMesh === 'MESH CABLEADO'
                         ? 'bg-pf-yellow/20 text-slate-900'
                         : modoMesh === 'MESH'
@@ -329,7 +331,7 @@ export const ClientesTable: React.FC<Props> = ({
                   </span>
                 </td>
 
-                <td className="py-3.5 px-4 min-w-[240px] max-w-[380px]">
+                <td className="py-4 px-4 min-w-[240px] max-w-[380px] space-y-1 leading-snug">
                   {com.comentario_validador && (
                     <div
                       className="text-xs font-medium text-slate-800 line-clamp-1"
@@ -348,12 +350,12 @@ export const ClientesTable: React.FC<Props> = ({
                   )}
                 </td>
 
-                <td className="py-3.5 px-4 whitespace-nowrap">
+                <td className="py-4 px-4 whitespace-nowrap">
                   {ultimoEstado ? (
-                    <div className="space-y-0.5">
+                    <div className="space-y-1">
                       <div className="flex items-center gap-1.5">
                         <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${badgeOp.pill}`}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-[0.02em] leading-none ${badgeOp.pill}`}
                         >
                           <span className={`w-1.5 h-1.5 rounded-full ${badgeOp.dot}`} />
                           {ultimoEstado}
@@ -380,7 +382,7 @@ export const ClientesTable: React.FC<Props> = ({
                       )}
                     </div>
                   ) : (
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">
+                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-medium tracking-[0.02em] leading-none bg-slate-100 text-slate-500">
                       <span className="w-1.5 h-1.5 rounded-full bg-slate-400" />
                       SIN PROGRAMAR
                     </span>
@@ -388,7 +390,7 @@ export const ClientesTable: React.FC<Props> = ({
                 </td>
 
                 <td
-                  className="py-3.5 px-4 text-right whitespace-nowrap"
+                  className="py-4 px-4 text-right whitespace-nowrap"
                   onClick={(e) => e.stopPropagation()}
                 >
                   {!esAprobado ? (

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
-    "apk:sync": "tsc -b && vite build && npx cap sync android",
+    "apk:sync": "node ../scripts/build-apk.mjs --web-only",
+    "apk:build": "node ../scripts/build-apk.mjs",
     "lint": "oxlint",
     "preview": "vite preview"
   },

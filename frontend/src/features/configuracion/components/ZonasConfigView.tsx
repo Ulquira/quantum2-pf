@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, Loader2, MapPinned, RefreshCw, Search } from 'lucide-react';
 import { apiClient } from '../../../lib/apiClient';
 import { ColumnaFiltroHeader } from '../../clientes/components/ColumnaFiltroHeader';
+import { coincideFiltroMulti } from '../../../utils/filtroMulti';
 import { ZonasCatalogoBar } from './ZonasCatalogoBar';
 import type { ZonaCatalogoItem } from './ZonasCatalogoBar';
 
@@ -73,12 +74,7 @@ export const ZonasConfigView: React.FC = () => {
           : filtroZona === 'SIN_ZONA'
           ? !z
           : z === filtroZona;
-      const okProv =
-        filtroProvincia === 'TODOS'
-          ? true
-          : filtroProvincia === 'SIN_PROVINCIA'
-          ? !prov
-          : prov === filtroProvincia;
+      const okProv = coincideFiltroMulti(filtroProvincia, prov, 'SIN_PROVINCIA');
       const okTexto =
         !q ||
         d.distrito.toLowerCase().includes(q) ||
@@ -131,7 +127,7 @@ export const ZonasConfigView: React.FC = () => {
       {/* Etiqueta: Encabezado directo con contador de distritos y sincronizacion BD */}
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
-          <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Zonas Operativas</h1>
+          <h1 className="text-2xl font-bold text-slate-900">Zonas Operativas</h1>
           <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
             {distritos.length} distritos
           </span>
@@ -233,8 +229,8 @@ export const ZonasConfigView: React.FC = () => {
             ) : (
               <table className="w-full text-left border-collapse text-[13px]">
                 <thead>
-                  <tr className="border-b border-slate-200/80 text-[10px] font-bold uppercase tracking-[0.09em] text-slate-400 bg-slate-50/80">
-                    <th className="py-3 px-4 w-10">
+                  <tr className="border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-[0.04em] text-slate-500 bg-slate-50/80">
+                    <th className="py-3.5 px-4 w-10 whitespace-nowrap">
                       <input
                         type="checkbox"
                         checked={todosVisiblesMarcados}
@@ -246,8 +242,8 @@ export const ZonasConfigView: React.FC = () => {
                         className="accent-[#D80319] cursor-pointer"
                       />
                     </th>
-                    <th className="py-3 px-4">Distrito</th>
-                    <th className="py-3 px-4">
+                    <th className="py-3.5 px-4 whitespace-nowrap">Distrito</th>
+                    <th className="py-3.5 px-4 whitespace-nowrap">
                       <ColumnaFiltroHeader
                         titulo="Provincia"
                         valor={filtroProvincia}
@@ -255,7 +251,7 @@ export const ZonasConfigView: React.FC = () => {
                         onChange={setFiltroProvincia}
                       />
                     </th>
-                    <th className="py-3 px-4 w-72">Zona Operativa</th>
+                    <th className="py-3.5 px-4 w-72 whitespace-nowrap">Zona Operativa</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">

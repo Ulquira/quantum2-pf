@@ -3,6 +3,7 @@ import { dbPool } from '../config/db';
 import { SEMILLA_CATALOGO_PERUFIBRA } from '../config/semillaEstados';
 import { ensureTablaOperacionLogs } from '../services/operacionLogService';
 import { ensureTablasZonas } from '../services/zonaDistritoService';
+import { ensureTablasTickets } from '../services/ticketsSchemaService';
 
 interface ColumnInfo {
   Field: string;
@@ -327,6 +328,7 @@ const runMigrations = async () => {
   await migrateRastreoJornadas();
   await ensureTablaOperacionLogs();
   await ensureTablasZonas();
+  await ensureTablasTickets();
   console.log('[migrate] Migraciones completadas correctamente.');
 };
 

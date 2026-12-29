@@ -1,4 +1,4 @@
-﻿import 'dotenv/config';
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { clientesRouter } from './modules/clientes/clientes.routes';
@@ -8,9 +8,11 @@ import { configuracionRouter } from './modules/configuracion/configuracion.route
 import { authRouter } from './modules/auth/auth.routes';
 import { apkRouter } from './modules/apk/apk.routes';
 import { rastreoRouter } from './modules/rastreo/rastreo.routes';
+import { ticketsRouter } from './modules/tickets/tickets.routes';
 import { locationStore } from './services/locationStore';
 import { ensureTablaOperacionLogs } from './services/operacionLogService';
 import { ensureTablasZonas } from './services/zonaDistritoService';
+import { ensureTablasTickets } from './services/ticketsSchemaService';
 import { requerirRoles, verificarTokenApi } from './shared/authMiddleware';
 
 const app = express();
@@ -28,8 +30,9 @@ app.use(
   })
 );
 
-// Limite alto aislado solo para carga de evidencias en /api/apk
+// Limite alto aislado solo para carga de evidencias en /api/apk e importacion masiva de planta en /api/tickets
 app.use('/api/apk', express.json({ limit: '15mb' }));
+app.use('/api/tickets', express.json({ limit: '10mb' }));
 app.use(express.json({ limit: '2mb' }));
 app.use(express.urlencoded({ limit: '2mb', extended: true }));
 
@@ -57,6 +60,7 @@ app.use('/api/configuracion', configuracionRouter);
 app.use('/api/auth', authRouter);
 app.use('/api/apk', apkRouter);
 app.use('/api/rastreo', rastreoRouter);
+app.use('/api/tickets', ticketsRouter);
 
 const PORT = process.env.PORT || 4000;
 app.listen(PORT, () => {
@@ -65,6 +69,7 @@ app.listen(PORT, () => {
   if (process.env.RUN_DB_INIT_ON_START === 'true') {
     ensureTablaOperacionLogs().catch((err) => console.error('[OperacionLogs] Init error:', err));
     ensureTablasZonas().catch((err) => console.error('[ZonasControl] Init error:', err));
+    ensureTablasTickets().catch((err) => console.error('[Tickets] Init error:', err));
   }
 });
 

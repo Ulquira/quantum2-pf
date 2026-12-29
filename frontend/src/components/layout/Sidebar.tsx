@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   CalendarClock,
   ClipboardList,
+  LifeBuoy,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
@@ -16,7 +17,13 @@ import { SidebarGroup } from './SidebarGroup';
 import { apiClient } from '../../lib/apiClient';
 import type { SesionUsuario } from '../../features/auth/types/auth.types';
 
-export type ModuloSistema = 'CLIENTES' | 'OPERACIONES' | 'USUARIOS' | 'CONFIGURACION';
+export type ModuloSistema = 'CLIENTES' | 'OPERACIONES' | 'TICKETS' | 'USUARIOS' | 'CONFIGURACION';
+
+interface ResumenTicketsSidebar {
+  planta_total: number;
+  at_activos: number;
+  vt_activos: number;
+}
 
 interface ResumenSidebarData {
     programacion: {
@@ -61,6 +68,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({
     PROGRAMACION: location.pathname === '/clientes',
     OPERACIONES: location.pathname === '/operaciones',
+    TICKETS: location.pathname === '/tickets',
     USUARIOS: location.pathname === '/usuarios',
     CONFIGURACION: location.pathname.startsWith('/configuracion'),
   });
@@ -69,6 +77,15 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
     queryKey: ['sidebar-resumen'],
     queryFn: async () => {
       const { data } = await apiClient.get<ResumenSidebarData>('/operaciones/resumen-sidebar');
+      return data;
+    },
+    refetchInterval: 30_000,
+  });
+
+  const { data: resumenTickets } = useQuery({
+    queryKey: ['tickets-resumen'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<ResumenTicketsSidebar>('/tickets/resumen');
       return data;
     },
     refetchInterval: 30_000,
@@ -89,16 +106,23 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
 
   const puedeProgramacion = ['ADMIN', 'SUPERVISOR', 'ASESOR'].includes(usuario.rol);
   const puedeOperaciones = ['ADMIN', 'SUPERVISOR', 'PARTNER'].includes(usuario.rol);
+  const puedeTickets = ['ADMIN', 'SUPERVISOR', 'ASESOR', 'ATC', 'AT', 'PARTNER'].includes(
+    usuario.rol
+  );
   const puedeUsuarios = ['ADMIN', 'SUPERVISOR'].includes(usuario.rol);
   const puedeConfig = ['ADMIN', 'SUPERVISOR'].includes(usuario.rol);
 
   const esClientes = location.pathname === '/clientes';
   const esOperaciones = location.pathname === '/operaciones';
+  const esTickets = location.pathname === '/tickets';
   const esUsuarios = location.pathname === '/usuarios';
   const esConfig = location.pathname.startsWith('/configuracion');
   const estadoUrl = searchParams.get('estado') || 'TODOS';
   const validacionUrl = (searchParams.get('validacion') || 'APROBADOS').toUpperCase();
   const segmentoUrl = (searchParams.get('segmento') || 'TODOS').toUpperCase();
+  const vistaTicketsUrl = (
+    searchParams.get('vista') || (usuario.rol === 'PARTNER' ? 'VT' : 'PLANTA')
+  ).toUpperCase();
 
   const iniciales =
     `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'U';
@@ -220,6 +244,77 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                     onClick: () =>
                       navigate(`/operaciones?estado=${encodeURIComponent(item.estado)}`),
                   })),
+                ]}
+              />
+            )}
+
+            {puedeTickets && (
+              <SidebarGroup
+                label="Averías / Tickets"
+                icon={LifeBuoy}
+                activoPadre={esTickets}
+                abierto={Boolean(abiertos.TICKETS)}
+                colapsado={colapsado}
+                total={
+                  resumenTickets
+                    ? Number(resumenTickets.at_activos || 0) +
+                      Number(resumenTickets.vt_activos || 0)
+                    : undefined
+                }
+                onToggle={() =>
+                  manejarClickGrupo(
+                    'TICKETS',
+                    usuario.rol === 'PARTNER'
+                      ? '/tickets?vista=VT'
+                      : usuario.rol === 'AT'
+                      ? '/tickets?vista=AT'
+                      : '/tickets?vista=PLANTA',
+                    esTickets
+                  )
+                }
+                subItems={[
+                  ...(usuario.rol !== 'PARTNER'
+                    ? [
+                        {
+                          id: 'tkt-planta',
+                          label: 'Consulta Planta',
+                          count: resumenTickets?.planta_total,
+                          activo: esTickets && vistaTicketsUrl === 'PLANTA',
+                          dotClass: 'bg-sky-400',
+                          onClick: () => navigate('/tickets?vista=PLANTA'),
+                        },
+                        {
+                          id: 'tkt-at',
+                          label: 'Bandeja AT (1ra)',
+                          count: resumenTickets?.at_activos,
+                          activo: esTickets && vistaTicketsUrl === 'AT',
+                          dotClass: 'bg-pf-yellow',
+                          onClick: () => navigate('/tickets?vista=AT'),
+                        },
+                      ]
+                    : []),
+                  {
+                    id: 'tkt-vt',
+                    label: 'Bandeja VT (2da)',
+                    count: resumenTickets?.vt_activos,
+                    activo: esTickets && vistaTicketsUrl === 'VT',
+                    dotClass: 'bg-pf-red',
+                    onClick: () => navigate('/tickets?vista=VT'),
+                  },
+                  ...(usuario.rol !== 'PARTNER'
+                    ? [
+                        {
+                          id: 'tkt-todos',
+                          label: 'Todos los Tickets',
+                          count: resumenTickets
+                            ? Number(resumenTickets.at_activos || 0) +
+                              Number(resumenTickets.vt_activos || 0)
+                            : undefined,
+                          activo: esTickets && vistaTicketsUrl === 'TODOS',
+                          onClick: () => navigate('/tickets?vista=TODOS'),
+                        },
+                      ]
+                    : []),
                 ]}
               />
             )}

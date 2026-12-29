@@ -34,6 +34,11 @@ const ZonasConfigView = lazy(() =>
     default: m.ZonasConfigView,
   }))
 );
+const TicketsView = lazy(() =>
+  import('./features/tickets/components/TicketsView').then((m) => ({
+    default: m.TicketsView,
+  }))
+);
 
 const STORAGE_KEY = 'pf_sesion_activa';
 
@@ -59,6 +64,8 @@ export const App: React.FC = () => {
     setSesion(user);
     if (user.rol === 'TECNICO') navigate('/apk', { replace: true });
     else if (user.rol === 'PARTNER') navigate('/operaciones', { replace: true });
+    else if (user.rol === 'ATC') navigate('/tickets?vista=PLANTA', { replace: true });
+    else if (user.rol === 'AT') navigate('/tickets?vista=AT', { replace: true });
     else navigate('/clientes', { replace: true });
   };
 
@@ -85,7 +92,14 @@ export const App: React.FC = () => {
     );
   }
 
-  const rutaPorDefecto = sesion.rol === 'PARTNER' ? '/operaciones' : '/clientes';
+  const rutaPorDefecto =
+    sesion.rol === 'PARTNER'
+      ? '/operaciones'
+      : sesion.rol === 'ATC'
+      ? '/tickets?vista=PLANTA'
+      : sesion.rol === 'AT'
+      ? '/tickets?vista=AT'
+      : '/clientes';
 
   return (
     <div className="flex w-full min-h-screen bg-[#F6F7F9] text-slate-900">
@@ -99,6 +113,7 @@ export const App: React.FC = () => {
               element={<ClientesView onOrdenProgramada={() => navigate('/operaciones')} />}
             />
             <Route path="/operaciones" element={<OperacionesView />} />
+            <Route path="/tickets" element={<TicketsView />} />
             <Route path="/usuarios" element={<UsuariosView />} />
             <Route path="/configuracion/zonas" element={<ZonasConfigView />} />
             <Route path="/configuracion" element={<ConfiguracionView />} />

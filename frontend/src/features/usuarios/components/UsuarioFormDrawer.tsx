@@ -64,11 +64,11 @@ export const UsuarioFormDrawer: React.FC<Props> = ({
 
   if (!abierto) return null;
 
-  const esRolInterno = rol === 'ADMIN' || rol === 'SUPERVISOR' || rol === 'ASESOR';
+  const esRolInterno = ['ADMIN', 'SUPERVISOR', 'ASESOR', 'ATC', 'AT'].includes(rol);
 
   const cambiarRol = (nuevoRol: RolUsuario) => {
     setRol(nuevoRol);
-    if (nuevoRol === 'ADMIN' || nuevoRol === 'SUPERVISOR' || nuevoRol === 'ASESOR') {
+    if (['ADMIN', 'SUPERVISOR', 'ASESOR', 'ATC', 'AT'].includes(nuevoRol)) {
       setContrata('PERUFIBRA');
       setCuadrilla('');
     } else if (nuevoRol === 'TECNICO') {
@@ -151,6 +151,8 @@ export const UsuarioFormDrawer: React.FC<Props> = ({
                   <option value="ADMIN">ADMIN</option>
                   <option value="SUPERVISOR">SUPERVISOR</option>
                   <option value="ASESOR">ASESOR</option>
+                  <option value="ATC">ATC (Atención al Cliente)</option>
+                  <option value="AT">AT (Atención Tecnológica)</option>
                   <option value="PARTNER">PARTNER</option>
                   <option value="TECNICO">TÉCNICO</option>
                 </select>

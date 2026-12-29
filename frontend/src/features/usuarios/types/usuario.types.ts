@@ -1,5 +1,12 @@
 // Etiqueta: Tipos para gestion de Usuarios, Roles, Partners y Tecnicos
-export type RolUsuario = 'ADMIN' | 'SUPERVISOR' | 'ASESOR' | 'TECNICO' | 'PARTNER';
+export type RolUsuario =
+  | 'ADMIN'
+  | 'SUPERVISOR'
+  | 'ASESOR'
+  | 'ATC'
+  | 'AT'
+  | 'TECNICO'
+  | 'PARTNER';
 
 export interface UsuarioSistema {
   id_user: string;

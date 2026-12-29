@@ -3,10 +3,12 @@ import { Router } from 'express';
 import type { ResultSetHeader } from 'mysql2';
 import { dbPool } from '../../config/db';
 import {
+  createEvidenceUploadSession,
   deleteEvidenceImage,
   resolvePublicEvidenceUrl,
   streamEvidenceImage,
   uploadEvidenceImage,
+  verifyDirectUploadedEvidence,
 } from '../../services/storageService';
 import { esEstadoFinalOperacion } from '../../shared/operacionRules';
 import {
@@ -120,6 +122,60 @@ apkRouter.get('/evidencias/:idEvidencia/archivo', async (req, res) => {
     if (!res.headersSent) {
       res.status(500).json({ error: (error as Error).message });
     }
+  }
+});
+
+// Etiqueta: Paso 1 - Solicitar Signed URL v4 PUT para subir binario directo a GCS
+apkRouter.post('/ordenes/:id/evidencia/firmar-subida', async (req, res) => {
+  const idOperacion = req.params.id;
+  const { seccion, tipo_foto, content_type } = req.body || {};
+
+  if (!seccion || !tipo_foto) {
+    return res.status(400).json({ error: 'Sección y tipo de foto son obligatorios' });
+  }
+
+  try {
+    const sesion = await createEvidenceUploadSession(
+      idOperacion,
+      String(seccion),
+      content_type ? String(content_type) : 'image/jpeg'
+    );
+    res.json(sesion);
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+// Etiqueta: Paso 2 - Confirmar en MySQL el objeto ya cargado directamente en GCS
+apkRouter.post('/ordenes/:id/evidencia/confirmar-subida', async (req, res) => {
+  const idOperacion = req.params.id;
+  const { seccion, tipo_foto, storage_ref, id_tecnico } = req.body || {};
+
+  if (!seccion || !tipo_foto || !storage_ref) {
+    return res.status(400).json({ error: 'Faltan datos para confirmar la evidencia' });
+  }
+
+  try {
+    const existe = await verifyDirectUploadedEvidence(idOperacion, String(storage_ref));
+    if (!existe) {
+      return res.status(400).json({ error: 'El archivo no se encontró en Cloud Storage' });
+    }
+
+    const [result] = await dbPool.query<ResultSetHeader>(
+      `INSERT INTO dev_EVIDENCIAS (IDoperacion, seccion, tipo_foto, url_archivo, id_tecnico, fecha_subida)
+       VALUES (?, ?, ?, ?, ?, NOW())`,
+      [idOperacion, String(seccion), String(tipo_foto), String(storage_ref), id_tecnico || null]
+    );
+
+    const urlFirmada = await resolvePublicEvidenceUrl(req, result.insertId, String(storage_ref));
+    res.json({
+      ok: true,
+      id_evidencia: result.insertId,
+      storage: 'gcs',
+      url_archivo: urlFirmada,
+    });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
   }
 });
 

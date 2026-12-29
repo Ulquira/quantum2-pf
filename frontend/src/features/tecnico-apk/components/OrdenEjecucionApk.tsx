@@ -33,6 +33,7 @@ import {
   getPendingItems,
   isNetworkError,
   pendingPhotosToEvidencias,
+  subirEvidenciaOptimizada,
 } from '../services/offlineQueue';
 
 interface Props {
@@ -193,12 +194,7 @@ export const OrdenEjecucionApk: React.FC<Props> = ({
   const subirFoto = async (seccion: SeccionApkId, tipoFoto: string, dataUrl: string) => {
     setEstadoSync('SAVING');
     try {
-      await apiClient.post(`/apk/ordenes/${orden.IDoperacion}/evidencia`, {
-        seccion,
-        tipo_foto: tipoFoto,
-        data_url: dataUrl,
-        id_tecnico: idTecnico,
-      });
+      await subirEvidenciaOptimizada(orden.IDoperacion, seccion, tipoFoto, dataUrl, idTecnico);
       await cargarEvidencias();
       setEstadoSync(pendientesOffline > 0 ? 'OFFLINE_PENDING' : 'SAVED');
     } catch (err) {

@@ -1,4 +1,4 @@
-// Etiqueta: Servicio Cloud Storage (buquantum) con Signed URLs v4 cacheadas y fallback local
+// Etiqueta: Servicio Cloud Storage (buquantum) con Signed URLs v4 (GET/PUT), auto-CORS y fallback local
 import { Storage } from '@google-cloud/storage';
 import crypto from 'crypto';
 import fs from 'fs';
@@ -22,6 +22,39 @@ const preferredDriver = (
 const storageClient = gcsBucketName
   ? new Storage(gcpProjectId ? { projectId: gcpProjectId } : undefined)
   : null;
+
+let corsVerificado = false;
+
+export const ensureBucketCors = async (): Promise<void> => {
+  if (corsVerificado || preferredDriver !== 'gcs' || !storageClient || !gcsBucketName) return;
+  corsVerificado = true;
+  if (process.env.GCS_AUTO_CORS === 'false') return;
+
+  try {
+    const bucket = storageClient.bucket(gcsBucketName);
+    const [metadata] = await bucket.getMetadata();
+    const tienePut =
+      Array.isArray(metadata.cors) &&
+      metadata.cors.some((rule) => Array.isArray(rule.method) && rule.method.includes('PUT'));
+
+    if (!tienePut) {
+      await bucket.setCorsConfiguration([
+        {
+          maxAgeSeconds: 3600,
+          method: ['GET', 'HEAD', 'PUT', 'OPTIONS'],
+          origin: ['*'],
+          responseHeader: ['Content-Type', 'Content-Length', 'ETag'],
+        },
+      ]);
+      console.log(`[Storage] CORS PUT habilitado en gs://${gcsBucketName}`);
+    }
+  } catch (error) {
+    console.warn(
+      `[Storage] No se pudo auto-configurar CORS en ${gcsBucketName} (usará fallback si aplica):`,
+      (error as Error).message
+    );
+  }
+};
 
 interface CachedSignedUrl {
   url: string;
@@ -119,7 +152,80 @@ export interface UploadEvidenceResult {
   sizeBytes: number;
 }
 
-// Etiqueta: Subida de evidencia a gs://buquantum/img_quantum/evidencias/<OP>/<SECCION>/
+export interface SignedUploadSession {
+  modo: 'GCS_DIRECT' | 'LEGACY_BASE64';
+  uploadUrl?: string;
+  storageRef?: string;
+  contentType?: string;
+}
+
+// Etiqueta: Firma URL v4 PUT para subida directa desde el APK/Web hacia GCS sin pasar Base64 por el backend
+export const createEvidenceUploadSession = async (
+  idOperacion: string,
+  seccion: string,
+  rawContentType?: string
+): Promise<SignedUploadSession> => {
+  if (preferredDriver !== 'gcs' || !storageClient || !gcsBucketName) {
+    return { modo: 'LEGACY_BASE64' };
+  }
+
+  void ensureBucketCors();
+
+  const contentType = (rawContentType || 'image/jpeg').trim().toLowerCase();
+  const extension = MIME_TO_EXT[contentType] || 'jpg';
+  const normalizedMime = extension === 'jpg' ? 'image/jpeg' : contentType;
+
+  const safeOp = sanitizeSegment(idOperacion);
+  const safeSec = sanitizeSegment(seccion);
+  const { fechaStamp, horaStamp } = obtenerTimestampLima();
+  const uniqueName = `${fechaStamp}_${horaStamp}-${crypto.randomBytes(4).toString('hex')}.${extension}`;
+  const objectPath = `img_quantum/evidencias/${safeOp}/${safeSec}/${uniqueName}`;
+
+  try {
+    const [uploadUrl] = await storageClient
+      .bucket(gcsBucketName)
+      .file(objectPath)
+      .getSignedUrl({
+        version: 'v4',
+        action: 'write',
+        expires: Date.now() + 15 * 60 * 1000,
+        contentType: normalizedMime,
+      });
+
+    return {
+      modo: 'GCS_DIRECT',
+      uploadUrl,
+      storageRef: `${GCS_PREFIX}${objectPath}`,
+      contentType: normalizedMime,
+    };
+  } catch (error) {
+    console.warn(
+      '[Storage] No se pudo firmar PUT directo, usando fallback Base64:',
+      (error as Error).message
+    );
+    return { modo: 'LEGACY_BASE64' };
+  }
+};
+
+// Etiqueta: Verifica que el objeto subido directamente pertenezca a la orden y exista en el bucket
+export const verifyDirectUploadedEvidence = async (
+  idOperacion: string,
+  storageRef: string
+): Promise<boolean> => {
+  if (!storageRef.startsWith(GCS_PREFIX) || !storageClient || !gcsBucketName) {
+    return false;
+  }
+  const safeOp = sanitizeSegment(idOperacion);
+  const objectPath = storageRef.slice(GCS_PREFIX.length);
+  const expectedPrefix = `img_quantum/evidencias/${safeOp}/`;
+  if (!objectPath.startsWith(expectedPrefix) || objectPath.includes('..')) {
+    return false;
+  }
+  const [exists] = await storageClient.bucket(gcsBucketName).file(objectPath).exists();
+  return Boolean(exists);
+};
+
+// Etiqueta: Subida de respaldo a gs://buquantum/img_quantum/evidencias/<OP>/<SECCION>/
 export const uploadEvidenceImage = async (
   idOperacion: string,
   seccion: string,
@@ -179,7 +285,10 @@ export const deleteEvidenceImage = async (storageRef: string | null | undefined)
     try {
       await storageClient.bucket(gcsBucketName).file(objectPath).delete({ ignoreNotFound: true });
     } catch (error) {
-      console.warn(`[Storage] No se pudo eliminar objeto GCS ${objectPath}:`, (error as Error).message);
+      console.warn(
+        `[Storage] No se pudo eliminar objeto GCS ${objectPath}:`,
+        (error as Error).message
+      );
     }
     return;
   }

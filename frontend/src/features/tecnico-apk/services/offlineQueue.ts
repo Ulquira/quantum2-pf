@@ -137,6 +137,84 @@ export const pendingPhotosToEvidencias = (items: OfflineQueueItem[]): EvidenciaI
       fecha_subida: new Date(i.createdAt).toISOString(),
     }));
 
+let gcsDirectBloqueadoHastaMs = 0;
+
+const dataUrlABlob = (dataUrl: string): { blob: Blob; contentType: string } => {
+  const match = /^data:([^;]+);base64,(.+)$/s.exec(dataUrl.trim());
+  if (!match) {
+    throw new Error('Formato de imagen inválido');
+  }
+  const contentType = match[1].toLowerCase();
+  const binStr = atob(match[2]);
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) {
+    bytes[i] = binStr.charCodeAt(i);
+  }
+  return { blob: new Blob([bytes], { type: contentType }), contentType };
+};
+
+// Etiqueta: Subida binaria directa a GCS via Signed URL PUT con fallback transparente a Base64
+export const subirEvidenciaOptimizada = async (
+  idOperacion: string,
+  seccion: SeccionApkId,
+  tipoFoto: string,
+  dataUrl: string,
+  idTecnico: string
+): Promise<void> => {
+  const opEnc = encodeURIComponent(idOperacion);
+
+  if (Date.now() >= gcsDirectBloqueadoHastaMs) {
+    const { blob, contentType } = dataUrlABlob(dataUrl);
+    const { data: sesion } = await apiClient.post<{
+      modo: 'GCS_DIRECT' | 'LEGACY_BASE64';
+      uploadUrl?: string;
+      storageRef?: string;
+      contentType?: string;
+    }>(`/apk/ordenes/${opEnc}/evidencia/firmar-subida`, {
+      seccion,
+      tipo_foto: tipoFoto,
+      content_type: contentType,
+    });
+
+    if (sesion.modo === 'GCS_DIRECT' && sesion.uploadUrl && sesion.storageRef) {
+      try {
+        const putRes = await fetch(sesion.uploadUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': sesion.contentType || contentType },
+          body: blob,
+        });
+
+        if (!putRes.ok) {
+          throw new Error(`GCS PUT status ${putRes.status}`);
+        }
+
+        await apiClient.post(`/apk/ordenes/${opEnc}/evidencia/confirmar-subida`, {
+          seccion,
+          tipo_foto: tipoFoto,
+          storage_ref: sesion.storageRef,
+          id_tecnico: idTecnico,
+        });
+        return;
+      } catch {
+        // Si firmar-subida respondio OK pero el PUT directo fallo (ej. CORS en bucket),
+        // pausamos intento directo por 10 min y caemos al instante al endpoint clasico
+        if (typeof navigator === 'undefined' || navigator.onLine) {
+          gcsDirectBloqueadoHastaMs = Date.now() + 10 * 60_000;
+        } else {
+          throw new Error('Network Error');
+        }
+      }
+    }
+  }
+
+  await apiClient.post(`/apk/ordenes/${opEnc}/evidencia`, {
+    seccion,
+    tipo_foto: tipoFoto,
+    data_url: dataUrl,
+    id_tecnico: idTecnico,
+  });
+};
+
 const removeItem = async (key: string): Promise<void> => {
   await runTx('readwrite', (store) => store.delete(key));
 };
@@ -152,12 +230,13 @@ export const flushOfflineQueue = async (
       if (item.kind === 'PATCH_CAMPOS') {
         await apiClient.patch(`/apk/ordenes/${item.idOperacion}/gestionar`, item.payload);
       } else if (item.kind === 'UPLOAD_FOTO') {
-        await apiClient.post(`/apk/ordenes/${item.idOperacion}/evidencia`, {
-          seccion: item.seccion,
-          tipo_foto: item.tipo_foto,
-          data_url: item.data_url,
-          id_tecnico: item.id_tecnico,
-        });
+        await subirEvidenciaOptimizada(
+          item.idOperacion,
+          item.seccion,
+          item.tipo_foto,
+          item.data_url,
+          item.id_tecnico
+        );
       }
       await removeItem(item.key);
       synced++;

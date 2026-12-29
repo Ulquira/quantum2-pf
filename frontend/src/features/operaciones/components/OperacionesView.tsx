@@ -184,7 +184,7 @@ export const OperacionesView: React.FC = () => {
   };
 
   return (
-    <div className="p-6 lg:p-8 space-y-5 pf-fade-in">
+    <div className="p-4 lg:p-5 space-y-4 pf-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <h1 className="text-2xl font-bold text-slate-900">Operaciones</h1>

@@ -98,7 +98,7 @@ export const ColumnaFiltroHeader: React.FC<Props> = ({
         ref={btnRef}
         type="button"
         onClick={abrirMenu}
-        className={`inline-flex items-center gap-1.5 py-1 px-2 -ml-2 rounded-lg whitespace-nowrap uppercase tracking-[0.04em] text-[11px] font-semibold transition cursor-pointer ${
+        className={`inline-flex items-center gap-1 py-1 px-1.5 -ml-1.5 rounded-lg whitespace-nowrap uppercase tracking-[0.04em] text-[11px] font-semibold transition cursor-pointer ${
           activo
             ? 'bg-pf-red/10 text-pf-red'
             : 'text-slate-500 hover:bg-slate-200/60 hover:text-slate-800'
@@ -106,7 +106,7 @@ export const ColumnaFiltroHeader: React.FC<Props> = ({
       >
         <span>{titulo}</span>
         {activo && (
-          <span className="max-w-[140px] truncate text-[10px] font-semibold normal-case tracking-normal leading-tight bg-pf-red text-white px-2 py-0.5 rounded-md">
+          <span className="max-w-[96px] truncate text-[10px] font-semibold normal-case tracking-normal leading-tight bg-pf-red text-white px-1.5 py-0.5 rounded-md">
             {resumenActivo}
           </span>
         )}

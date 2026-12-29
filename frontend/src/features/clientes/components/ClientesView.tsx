@@ -235,7 +235,7 @@ export const ClientesView: React.FC<Props> = () => {
   };
 
   return (
-    <div className="p-6 space-y-5 w-full">
+    <div className="p-4 lg:p-5 space-y-4 w-full">
       <div className="flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <h1 className="text-2xl font-bold text-slate-900">Programación</h1>

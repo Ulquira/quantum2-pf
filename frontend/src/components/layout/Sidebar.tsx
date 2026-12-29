@@ -106,7 +106,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   return (
     <aside
       className={`${
-        colapsado ? 'w-[76px]' : 'w-[264px]'
+        colapsado ? 'w-[76px]' : 'w-[228px]'
       } shrink-0 bg-[#0F1117] text-white flex flex-col justify-between min-h-screen sticky top-0 h-screen border-r border-white/[0.06] transition-all duration-200`}
     >
       <div className="flex-1 min-h-0 flex flex-col">

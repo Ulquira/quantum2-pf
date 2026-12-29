@@ -119,10 +119,10 @@ export const OperacionesTable: React.FC<Props> = ({
 
   return (
     <div className="pf-card overflow-x-auto">
-      <table className="w-full text-left border-collapse text-[13px]">
+      <table className="w-full text-left border-collapse text-[12.5px]">
         <thead>
-          <tr className="border-b border-slate-200/80 text-[11px] font-semibold uppercase tracking-[0.04em] text-slate-500 bg-slate-50/80">
-            <th className="py-3.5 pl-4 pr-2 w-9 whitespace-nowrap">
+          <tr className="border-b border-slate-200/80 text-[10.5px] font-semibold uppercase tracking-[0.04em] text-slate-500 bg-slate-50/80">
+            <th className="py-3 pl-3 pr-1.5 w-9 whitespace-nowrap">
               <input
                 type="checkbox"
                 checked={todosMarcados}
@@ -132,10 +132,10 @@ export const OperacionesTable: React.FC<Props> = ({
                 className="accent-[#D80319] cursor-pointer"
               />
             </th>
-            <th className="py-3.5 px-4 whitespace-nowrap">Pedido / Visita</th>
-            <th className="py-3.5 px-4 whitespace-nowrap">Fecha / Tramo</th>
-            <th className="py-3.5 px-4 whitespace-nowrap">Cliente / DNI</th>
-            <th className="py-3.5 px-4 whitespace-nowrap">
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Pedido / Visita</th>
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Fecha / Tramo</th>
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Cliente / DNI</th>
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
               <ui.ColumnaFiltroHeader
                 titulo="Distrito"
                 valor={filtroDistrito}
@@ -143,7 +143,7 @@ export const OperacionesTable: React.FC<Props> = ({
                 onChange={onDistritoChange}
               />
             </th>
-            <th className="py-3.5 px-4 whitespace-nowrap">
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
               <ui.ColumnaFiltroHeader
                 titulo="Plan / Mesh"
                 valor={filtroMesh}
@@ -151,7 +151,7 @@ export const OperacionesTable: React.FC<Props> = ({
                 onChange={onMeshChange}
               />
             </th>
-            <th className="py-3.5 px-4 whitespace-nowrap">
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
               <ui.ColumnaFiltroHeader
                 titulo="Cuadrilla / Técnico"
                 valor={filtroCuadrilla}
@@ -159,8 +159,8 @@ export const OperacionesTable: React.FC<Props> = ({
                 onChange={onCuadrillaChange}
               />
             </th>
-            <th className="py-3.5 px-4 whitespace-nowrap">CTO</th>
-            <th className="py-3.5 px-4 whitespace-nowrap">
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">CTO</th>
+            <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">
               <ui.ColumnaFiltroHeader
                 titulo="Estado"
                 valor={filtroEstado}
@@ -168,7 +168,7 @@ export const OperacionesTable: React.FC<Props> = ({
                 onChange={onEstadoChange}
               />
             </th>
-            <th className="py-3.5 px-4 text-right whitespace-nowrap">Detalle</th>
+            <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap">Detalle</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
@@ -203,7 +203,7 @@ export const OperacionesTable: React.FC<Props> = ({
                       ? 'Clic para marcar · Shift + clic para marcar rango'
                       : undefined
                   }
-                  className={`py-4 px-3.5 w-12 select-none ${
+                  className={`py-3 pl-3 pr-1.5 w-9 select-none ${
                     !cerrada ? 'cursor-pointer' : 'cursor-not-allowed'
                   }`}
                 >
@@ -219,8 +219,8 @@ export const OperacionesTable: React.FC<Props> = ({
                   )}
                 </td>
 
-                <td className="py-4 px-4 whitespace-nowrap space-y-0.5">
-                  <div className="flex items-center gap-1.5">
+                <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap space-y-0.5">
+                  <div className="flex items-center gap-1">
                     <span className="font-mono tabular-nums tracking-[0.02em] font-semibold text-slate-900">
                       {o.valida_cod_pedido}
                     </span>
@@ -228,41 +228,47 @@ export const OperacionesTable: React.FC<Props> = ({
                       V{o.Conteo_Operaciones}
                     </span>
                   </div>
-                  <div className="text-[11px] font-mono text-slate-400 tracking-[0.02em]">
+                  <div className="text-[10.5px] font-mono text-slate-400 tracking-[0.02em]">
                     {o.IDoperacion}
                   </div>
                 </td>
 
-                <td className="py-4 px-4 whitespace-nowrap tabular-nums space-y-0.5">
-                  <div className="font-mono font-semibold text-slate-800 text-xs tracking-[0.02em]">
+                <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap tabular-nums space-y-0.5">
+                  <div className="font-mono font-semibold text-slate-800 text-[11.5px] tracking-[0.02em]">
                     {fechaGest}
                   </div>
-                  <div className="text-[11px] text-slate-400">{o.Tramo_Atencio || '-'}</div>
+                  <div className="text-[10.5px] text-slate-400">{o.Tramo_Atencio || '-'}</div>
                 </td>
 
-                <td className="py-4 px-4 min-w-[210px] space-y-0.5">
-                  <div className="text-[13.5px] font-semibold text-slate-900 leading-snug tracking-[0.01em]">
+                <td className="py-3 px-2.5 xl:px-3 min-w-[155px] max-w-[195px] space-y-0.5">
+                  <div
+                    className="text-[12.5px] font-semibold text-slate-900 leading-snug tracking-[0.01em] line-clamp-2"
+                    title={o.nom_cliente || ''}
+                  >
                     {o.nom_cliente || '-'}
                   </div>
-                  <div className="text-xs text-slate-500 font-mono tabular-nums tracking-[0.025em]">
+                  <div className="text-[11px] text-slate-500 font-mono tabular-nums tracking-[0.02em] truncate">
                     {o.dni_cliente || '-'}
                     {o.telefono ? ` · ${o.telefono}` : ''}
                   </div>
                 </td>
 
-                <td className="py-4 px-4 font-semibold text-slate-700 text-xs whitespace-nowrap tracking-[0.01em]">
+                <td
+                  className="py-3 px-2.5 xl:px-3 font-semibold text-slate-700 text-xs max-w-[120px] truncate tracking-[0.01em]"
+                  title={o.Distrito || ''}
+                >
                   {o.Distrito || '-'}
                 </td>
 
-                <td className="py-4 px-4 min-w-[180px] space-y-1">
+                <td className="py-3 px-2.5 xl:px-3 min-w-[115px] max-w-[150px] space-y-1">
                   <div
-                    className="text-xs font-medium text-slate-700 line-clamp-1 leading-snug"
+                    className="text-[11.5px] font-medium text-slate-700 line-clamp-1 leading-snug"
                     title={o.Paquete || o.Campaña || ''}
                   >
                     {o.Paquete || o.Campaña || '-'}
                   </div>
                   <span
-                    className={`inline-flex px-2.5 py-1 rounded-full text-[10px] font-semibold tracking-[0.02em] leading-none ${
+                    className={`inline-flex px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-[0.02em] leading-none ${
                       mesh === 'MESH CABLEADO'
                         ? 'bg-pf-yellow/20 text-slate-900'
                         : mesh === 'MESH'
@@ -274,23 +280,29 @@ export const OperacionesTable: React.FC<Props> = ({
                   </span>
                 </td>
 
-                <td className="py-4 px-4 whitespace-nowrap space-y-0.5">
-                  <div className="font-semibold text-slate-800 text-xs">
+                <td className="py-3 px-2.5 xl:px-3 max-w-[145px] space-y-0.5">
+                  <div
+                    className="font-semibold text-slate-800 text-[11.5px] truncate"
+                    title={o.Cuadrilla || 'SIN CUADRILLA'}
+                  >
                     {o.Cuadrilla || 'SIN CUADRILLA'}
                   </div>
-                  <div className="text-xs text-slate-500">
+                  <div
+                    className="text-[11px] text-slate-500 truncate"
+                    title={o.nombre_tecnico?.trim() || o.Partner || 'Sin técnico'}
+                  >
                     {o.nombre_tecnico?.trim() || o.Partner || 'Sin técnico'}
                   </div>
                 </td>
 
-                <td className="py-4 px-4 whitespace-nowrap text-xs font-mono font-semibold text-slate-700 tracking-[0.02em]">
+                <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap text-[11.5px] font-mono font-semibold text-slate-700 tracking-[0.02em]">
                   {cto.cto_uso || '—'}
                   {cto.puerto_utilizado ? ` (P${cto.puerto_utilizado})` : ''}
                 </td>
 
-                <td className="py-4 px-4 whitespace-nowrap space-y-1">
+                <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap max-w-[155px] space-y-1">
                   <span
-                    className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold tracking-[0.02em] leading-none ${badgeEstadoClase(
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold tracking-[0.02em] leading-none ${badgeEstadoClase(
                       o.Estado
                     )}`}
                   >
@@ -299,7 +311,7 @@ export const OperacionesTable: React.FC<Props> = ({
                   </span>
                   {o.SubEstado && (
                     <div
-                      className="text-[11px] text-slate-400 max-w-[280px] truncate"
+                      className="text-[10.5px] text-slate-400 max-w-[145px] truncate"
                       title={o.SubEstado}
                     >
                       {o.SubEstado}
@@ -307,7 +319,7 @@ export const OperacionesTable: React.FC<Props> = ({
                   )}
                 </td>
 
-                <td className="py-4 px-4 text-right whitespace-nowrap">
+                <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap">
                   <button
                     type="button"
                     className="p-1.5 text-slate-400 group-hover:text-pf-red group-hover:translate-x-0.5 transition cursor-pointer"

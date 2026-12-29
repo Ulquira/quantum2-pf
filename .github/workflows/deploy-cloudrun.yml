@@ -1,4 +1,4 @@
-name: "CI Validacion Quantum 2.0"
+name: "CI & Deploy Cloud Run (OIDC)"
 
 on:
   push:
@@ -9,13 +9,87 @@ on:
       - 'frontend/**'
       - '.github/workflows/deploy-cloudrun.yml'
   workflow_dispatch:
+    inputs:
+      target:
+        description: 'Servicio a desplegar'
+        required: true
+        default: 'all'
+        type: choice
+        options:
+          - all
+          - backend
+          - frontend
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: deploy-production-main
+  cancel-in-progress: false
 
 env:
+  GCP_PROJECT_ID: dynamic-radar-470920-g9
+  GCP_REGION: us-east4
+  GCP_WIF_PROVIDER: projects/890927779001/locations/global/workloadIdentityPools/github-actions-pool/providers/github-provider
+  GCP_SERVICE_ACCOUNT: github-deployer@dynamic-radar-470920-g9.iam.gserviceaccount.com
+  BACKEND_SERVICE: quantum-api
+  FRONTEND_SERVICE: quantum-web
   VITE_API_URL: https://quantum-api-890927779001.us-east4.run.app
 
 jobs:
-  build-backend:
-    name: "Test y Build Backend"
+  changes:
+    name: Detectar cambios
+    runs-on: ubuntu-latest
+    outputs:
+      backend: ${{ steps.detect.outputs.backend }}
+      frontend: ${{ steps.detect.outputs.frontend }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Evaluar carpetas modificadas
+        id: detect
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TARGET="${{ inputs.target }}"
+            if [ "$TARGET" = "all" ]; then
+              echo "backend=true" >> "$GITHUB_OUTPUT"
+              echo "frontend=true" >> "$GITHUB_OUTPUT"
+            elif [ "$TARGET" = "backend" ]; then
+              echo "backend=true" >> "$GITHUB_OUTPUT"
+              echo "frontend=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "backend=false" >> "$GITHUB_OUTPUT"
+              echo "frontend=true" >> "$GITHUB_OUTPUT"
+            fi
+            exit 0
+          fi
+
+          BEFORE="${{ github.event.before }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            CHANGED=$(git diff --name-only HEAD~1 HEAD || echo "backend/ frontend/")
+          else
+            CHANGED=$(git diff --name-only "$BEFORE" "${{ github.sha }}" || echo "backend/ frontend/")
+          fi
+
+          if echo "$CHANGED" | grep -qE '^backend/'; then
+            echo "backend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "backend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+          if echo "$CHANGED" | grep -v '^frontend/android/' | grep -qE '^frontend/'; then
+            echo "frontend=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "frontend=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  deploy-backend:
+    name: Test, Build & Deploy Backend (Cloud Run)
+    needs: changes
+    if: needs.changes.outputs.backend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -33,8 +107,27 @@ jobs:
           npm test
           npm run build
 
-  build-frontend:
-    name: "Build Frontend y Assets APK"
+      - name: Autenticar en Google Cloud (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+
+      - name: Configurar Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Desplegar quantum-api en Cloud Run
+        run: |
+          gcloud run deploy "$BACKEND_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --source ./backend \
+            --quiet
+
+  deploy-frontend:
+    name: Lint, Build & Deploy Frontend (Cloud Run)
+    needs: changes
+    if: needs.changes.outputs.frontend == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -45,8 +138,26 @@ jobs:
           cache: 'npm'
           cache-dependency-path: frontend/package-lock.json
 
-      - name: Instalar y compilar Frontend
+      - name: Instalar, validar lint y compilar Frontend
         working-directory: frontend
         run: |
           npm ci
+          npm run lint
           npm run build
+
+      - name: Autenticar en Google Cloud (OIDC)
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ env.GCP_WIF_PROVIDER }}
+          service_account: ${{ env.GCP_SERVICE_ACCOUNT }}
+
+      - name: Configurar Google Cloud SDK
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Desplegar quantum-web en Cloud Run
+        run: |
+          gcloud run deploy "$FRONTEND_SERVICE" \
+            --project "$GCP_PROJECT_ID" \
+            --region "$GCP_REGION" \
+            --source ./frontend \
+            --quiet

@@ -1,5 +1,5 @@
-# Etiqueta: Build multi-stage para frontend React/Vite con inyeccion de VITE_API_URL y servidor Nginx en 8080
-FROM node:20-alpine AS builder
+# Etiqueta: Build multi-stage para frontend React/Vite en Node 22 y servidor Nginx en 8080
+FROM node:22-alpine AS builder
 
 WORKDIR /app
 

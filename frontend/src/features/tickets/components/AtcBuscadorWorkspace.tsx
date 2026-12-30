@@ -23,6 +23,7 @@ import {
 } from '../types/ticket.types';
 
 interface Props {
+  codPedidoInicial?: string | null;
   onCrearTicket: (cliente: PlantaCliente) => void;
   onVerTicket: (ticketId: string | number) => void;
 }
@@ -111,14 +112,22 @@ interface LogUnificado {
 }
 
 export const AtcBuscadorWorkspace: React.FC<Props> = ({
+  codPedidoInicial,
   onCrearTicket,
   onVerTicket,
 }) => {
   const queryClient = useQueryClient();
-  const [termino, setTermino] = useState('');
+  const [termino, setTermino] = useState(codPedidoInicial || '');
   const [queryActiva, setQueryActiva] = useState('');
-  const [codPedidoActivo, setCodPedidoActivo] = useState<string | null>(null);
+  const [codPedidoActivo, setCodPedidoActivo] = useState<string | null>(codPedidoInicial || null);
   const [filtroLogs, setFiltroLogs] = useState<FiltroLogs>('TODO');
+
+  useEffect(() => {
+    if (codPedidoInicial) {
+      setCodPedidoActivo(codPedidoInicial);
+      setTermino(codPedidoInicial);
+    }
+  }, [codPedidoInicial]);
 
   const [canal, setCanal] = useState('LLAMADA_ENTRANTE');
   const [categoria, setCategoria] = useState('CONSULTA');
@@ -735,33 +744,58 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
                     </span>
                   </div>
 
-                  {/* Metadata: Motivo | Canal | Asesor / Responsable */}
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-slate-500">
+                  {/* Filas estructuradas y resaltadas */}
+                  <div className="space-y-1 pt-0.5">
                     {item.motivo && (
-                      <span>
-                        <b className="text-slate-600">Motivo:</b> {item.motivo}
-                      </span>
+                      <div className="grid grid-cols-12 gap-2 items-baseline text-[11.5px]">
+                        <span className="col-span-3 text-[10px] font-bold uppercase tracking-[0.04em] text-slate-400">
+                          Motivo
+                        </span>
+                        <span className="col-span-9 font-semibold text-slate-900">
+                          {item.motivo}
+                        </span>
+                      </div>
                     )}
                     {item.canal && (
-                      <span>
-                        <b className="text-slate-600">Canal:</b> {item.canal}
-                      </span>
+                      <div className="grid grid-cols-12 gap-2 items-baseline text-[11.5px]">
+                        <span className="col-span-3 text-[10px] font-bold uppercase tracking-[0.04em] text-slate-400">
+                          Canal
+                        </span>
+                        <span className="col-span-9 font-medium text-slate-700">
+                          {item.canal}
+                        </span>
+                      </div>
                     )}
-                    <span>
-                      <b className="text-slate-600">Resp:</b> {item.responsable}
-                    </span>
+                    <div className="grid grid-cols-12 gap-2 items-baseline text-[11.5px]">
+                      <span className="col-span-3 text-[10px] font-bold uppercase tracking-[0.04em] text-slate-400">
+                        Resp.
+                      </span>
+                      <span className="col-span-9 font-medium text-slate-700">
+                        {item.responsable}
+                      </span>
+                    </div>
                   </div>
 
-                  {/* Detalle completo */}
+                  {/* Comentario completo resaltado en fila propia */}
                   {item.detalle && (
-                    <p className="text-slate-700 whitespace-pre-wrap leading-relaxed">
-                      {item.detalle}
-                    </p>
+                    <div className="rounded-lg bg-slate-50 border border-slate-200/70 border-l-2 border-l-pf-red/60 px-2.5 py-1.5 space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.04em] text-slate-400">
+                        Comentario
+                      </div>
+                      <p className="text-slate-800 whitespace-pre-wrap leading-relaxed">
+                        {item.detalle}
+                      </p>
+                    </div>
                   )}
 
                   {item.solucion && (
-                    <div className="text-[11px] font-medium text-emerald-700">
-                      Solución: {item.solucion}
+                    <div className="rounded-lg bg-emerald-50/70 border border-emerald-200/70 border-l-2 border-l-emerald-500 px-2.5 py-1.5 space-y-0.5">
+                      <div className="text-[10px] font-bold uppercase tracking-[0.04em] text-emerald-600">
+                        Solución
+                      </div>
+                      <div className="text-[11.5px] font-medium text-emerald-800">
+                        {item.solucion}
+                      </div>
                     </div>
                   )}
                 </div>

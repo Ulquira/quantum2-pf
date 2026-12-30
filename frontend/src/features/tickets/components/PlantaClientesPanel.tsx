@@ -5,7 +5,6 @@ import {
   AlertTriangle,
   ChevronLeft,
   ChevronRight,
-  PlusCircle,
   Search,
   Upload,
   X,
@@ -20,8 +19,8 @@ import {
 
 interface Props {
   estadoInicial?: string;
-  onCrearTicket: (cliente: PlantaCliente) => void;
   onVerTicket: (codigoTicket: string) => void;
+  onVerCliente?: (codPedido: string) => void;
 }
 
 interface RespuestaPlanta {
@@ -47,8 +46,8 @@ const LIMIT = 25;
 
 export const PlantaClientesPanel: React.FC<Props> = ({
   estadoInicial = 'TODOS',
-  onCrearTicket,
   onVerTicket,
+  onVerCliente,
 }) => {
   const queryClient = useQueryClient();
   const [page, setPage] = useState(1);
@@ -202,20 +201,19 @@ export const PlantaClientesPanel: React.FC<Props> = ({
               <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Plan</th>
               <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Distrito / Zona</th>
               <th className="py-3 px-2.5 xl:px-3 whitespace-nowrap">Tickets</th>
-              <th className="py-3 pl-2 pr-3 text-right whitespace-nowrap">Acción</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-slate-100">
             {isLoading && !respuesta && (
               <tr>
-                <td colSpan={7} className="py-14 text-center text-xs text-slate-400">
+                <td colSpan={6} className="py-14 text-center text-xs text-slate-400">
                   Consultando base de clientes...
                 </td>
               </tr>
             )}
             {!isLoading && clientes.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-14 text-center text-xs text-slate-400">
+                <td colSpan={6} className="py-14 text-center text-xs text-slate-400">
                   No hay clientes registrados para esta búsqueda. Importe un archivo Excel o CSV para cargar la planta total.
                 </td>
               </tr>
@@ -223,7 +221,14 @@ export const PlantaClientesPanel: React.FC<Props> = ({
             {clientes.map((c) => {
               const activos = Number(c.tickets_activos_count || 0);
               return (
-                <tr key={c.cod_pedido} className="hover:bg-slate-50/90 transition-colors">
+                <tr
+                  key={c.cod_pedido}
+                  onClick={() => {
+                    if (c.ultimo_ticket_codigo) onVerTicket(c.ultimo_ticket_codigo);
+                    else onVerCliente?.(c.cod_pedido);
+                  }}
+                  className="hover:bg-slate-50/90 transition-colors cursor-pointer"
+                >
                   <td className="py-3 px-2.5 xl:px-3 whitespace-nowrap font-mono font-semibold text-slate-900 tracking-[0.02em]">
                     <div>{c.cod_pedido}</div>
                     {c.cod_pedido_win && (
@@ -286,7 +291,10 @@ export const PlantaClientesPanel: React.FC<Props> = ({
                     {activos > 0 && c.ultimo_ticket_codigo ? (
                       <button
                         type="button"
-                        onClick={() => onVerTicket(c.ultimo_ticket_codigo!)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onVerTicket(c.ultimo_ticket_codigo!);
+                        }}
                         className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-pf-red/10 text-pf-red text-[10.5px] font-mono font-semibold hover:bg-pf-red/15 transition cursor-pointer"
                       >
                         {c.ultimo_ticket_codigo} ({activos})
@@ -294,7 +302,10 @@ export const PlantaClientesPanel: React.FC<Props> = ({
                     ) : c.ultimo_ticket_codigo ? (
                       <button
                         type="button"
-                        onClick={() => onVerTicket(c.ultimo_ticket_codigo!)}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onVerTicket(c.ultimo_ticket_codigo!);
+                        }}
                         className="text-[11px] font-mono text-slate-500 hover:text-pf-red hover:underline cursor-pointer"
                       >
                         {c.ultimo_ticket_codigo}
@@ -302,17 +313,6 @@ export const PlantaClientesPanel: React.FC<Props> = ({
                     ) : (
                       <span className="text-[11px] text-slate-400">Sin tickets</span>
                     )}
-                  </td>
-
-                  <td className="py-3 pl-2 pr-3 text-right whitespace-nowrap">
-                    <button
-                      type="button"
-                      onClick={() => onCrearTicket(c)}
-                      className="pf-btn-primary inline-flex items-center gap-1 text-[11.5px] font-semibold px-2.5 py-1.5 rounded-lg cursor-pointer"
-                    >
-                      <PlusCircle className="w-3.5 h-3.5" />
-                      Crear Ticket
-                    </button>
                   </td>
                 </tr>
               );

@@ -748,8 +748,8 @@ ticketsRouter.post('/', async (req, res) => {
           cliente.zona,
           actor?.usuario_id ?? null,
           actor?.usuario_nombre ?? null,
-          areaDestinoRaw === 'VT' ? fechaProgramacion : null,
-          areaDestinoRaw === 'VT' ? tramo : null,
+          fechaProgramacion || null,
+          fechaProgramacion ? tramo : null,
           obsAtc,
           Object.keys(datosTecnicos).length > 0 ? JSON.stringify(datosTecnicos) : null,
         ]

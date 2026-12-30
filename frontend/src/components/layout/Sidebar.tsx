@@ -292,7 +292,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                   },
                   {
                     id: 'atc-planta',
-                    label: 'Base Planta',
+                    label: 'Planta',
                     count: resumenTickets?.planta_total,
                     activo: esAtc && subAtc === 'PLANTA',
                     dotClass: 'bg-emerald-400',

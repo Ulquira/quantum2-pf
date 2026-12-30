@@ -88,6 +88,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
   const subAtcRaw = (searchParams.get('sub') || 'BUSCADOR').toUpperCase();
   const subAtc: 'BUSCADOR' | 'CASOS' | 'PLANTA' =
     subAtcRaw === 'CASOS' ? 'CASOS' : subAtcRaw === 'PLANTA' ? 'PLANTA' : 'BUSCADOR';
+  const codPedidoUrl = searchParams.get('cod_pedido') || null;
   const estadoServicioUrl = (searchParams.get('estado_servicio') || 'TODOS').toUpperCase();
   const estadoUrl = (searchParams.get('estado') || 'TODOS').toUpperCase();
   const derivacionUrl = (searchParams.get('derivacion') || 'TODOS').toUpperCase();
@@ -318,7 +319,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
                 onClick={() => cambiarSubAtc('PLANTA')}
                 className="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer"
               >
-                Base Planta
+                Planta
               </button>
             </div>
           </div>
@@ -375,7 +376,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
                         : 'text-slate-600 hover:text-slate-900'
                     }`}
                   >
-                    Base Planta
+                    Planta
                   </button>
                 </div>
               )}
@@ -417,14 +418,19 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
 
       {mostrarBuscador ? (
         <AtcBuscadorWorkspace
+          codPedidoInicial={codPedidoUrl}
           onCrearTicket={setClienteNuevoTicket}
           onVerTicket={(id) => setTicketSeleccionado(id)}
         />
       ) : mostrarPlanta ? (
         <PlantaClientesPanel
           estadoInicial={estadoServicioUrl}
-          onCrearTicket={setClienteNuevoTicket}
           onVerTicket={(cod) => setTicketSeleccionado(cod)}
+          onVerCliente={(codPedido) => {
+            const next = new URLSearchParams();
+            next.set('cod_pedido', codPedido);
+            setSearchParams(next, { replace: true });
+          }}
         />
       ) : (
         <div className="space-y-3.5">

@@ -255,7 +255,7 @@ export const TicketDetalleDrawer: React.FC<Props> = ({
   };
 
   const guardarCambios = async (estadoForzado?: string) => {
-    if (!ticket || cerrado) return;
+    if (!ticket || cerrado || guardando) return;
     const estadoFinal = estadoForzado || (esVt ? estadoVt : undefined);
     const esReprograma = esVt && (estadoFinal || '').toUpperCase() === 'REPROGRAMA';
 
@@ -286,7 +286,12 @@ export const TicketDetalleDrawer: React.FC<Props> = ({
           : undefined,
         tramo: esVt ? (esReprograma ? proximoTramo : tramo || null) : undefined,
       });
-      await refrescar();
+      queryClient.invalidateQueries({ queryKey: ['tickets-resumen'] });
+      queryClient.invalidateQueries({ queryKey: ['tickets'] });
+      queryClient.invalidateQueries({ queryKey: ['planta-clientes'] });
+      queryClient.invalidateQueries({ queryKey: ['ticket-detalle', ticketId] });
+      onActualizado();
+      onClose();
     } catch (err) {
       alert((err as Error).message);
     } finally {

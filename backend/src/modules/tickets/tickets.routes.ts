@@ -293,6 +293,20 @@ ticketsRouter.get('/atc/cliente/:codPedido/expediente', async (req, res) => {
       ...t,
       datos_tecnicos: parsearJsonObjeto(t.datos_tecnicos),
     }));
+    const ticketIds = tickets
+      .map((t) => Number((t as Record<string, unknown>).id_ticket))
+      .filter((id) => Number.isFinite(id) && id > 0);
+    const [ticketLogsRows] =
+      ticketIds.length > 0
+        ? await dbPool.query(
+            `SELECT * FROM dev_TICKET_LOGS
+             WHERE id_ticket IN (?)
+             ORDER BY fecha_evento DESC, id_log DESC
+             LIMIT 60`,
+            [ticketIds]
+          )
+        : [[]];
+
     const ticketsActivos = tickets.filter((t) =>
       ESTADOS_TICKET_ABIERTOS.has(String((t as Record<string, unknown>).estado || '').toUpperCase())
     );
@@ -311,6 +325,7 @@ ticketsRouter.get('/atc/cliente/:codPedido/expediente', async (req, res) => {
       tickets,
       tickets_activos: ticketsActivos,
       interacciones,
+      ticket_logs: ticketLogsRows,
       resumen_cliente: {
         total_interacciones: interacciones.length,
         total_tickets: tickets.length,

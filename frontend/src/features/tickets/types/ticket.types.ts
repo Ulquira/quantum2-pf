@@ -75,6 +75,7 @@ export interface AtcExpedienteResponse {
   tickets: TicketItem[];
   tickets_activos: TicketItem[];
   interacciones: AtcInteraccionItem[];
+  ticket_logs?: TicketLogItem[];
   resumen_cliente: {
     total_interacciones: number;
     total_tickets: number;

@@ -284,96 +284,136 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
   };
 
   const meta = TITULOS_MODO[modo];
-  const contadorHeader = mostrarBuscador
-    ? resumen.interacciones_hoy
-    : mostrarPlanta
-    ? resumen.planta_total
-    : totalTickets;
+  const contadorHeader = mostrarPlanta ? resumen.planta_total : totalTickets;
 
   return (
-    <div className="p-4 lg:p-5 space-y-4 w-full pf-fade-in">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h1 className="text-2xl font-bold text-slate-900">{meta.titulo}</h1>
-              <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
-                {contadorHeader}
-              </span>
-            </div>
-            <p className="text-xs text-slate-500 mt-0.5">{meta.subtitulo}</p>
-          </div>
-
-          {modo === 'ATC' && (
-            <div className="inline-flex bg-white rounded-xl p-1 border border-slate-200/80 text-xs font-semibold">
+    <div
+      className={
+        mostrarBuscador
+          ? 'p-3 lg:p-4 space-y-3 w-full pf-fade-in'
+          : 'p-4 lg:p-5 space-y-4 w-full pf-fade-in'
+      }
+    >
+      {mostrarBuscador ? (
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200/80">
+          <div className="flex items-center gap-3">
+            <h1 className="text-lg font-bold text-slate-900">ATC</h1>
+            <div className="inline-flex bg-white rounded-lg p-0.5 border border-slate-200/80 text-xs font-semibold">
               <button
                 type="button"
                 onClick={() => cambiarSubAtc('BUSCADOR')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  subAtc === 'BUSCADOR'
-                    ? 'bg-pf-red text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className="px-2.5 py-1 rounded-md bg-pf-red text-white shadow-xs cursor-pointer"
               >
-                Buscador Cliente
+                Buscador
               </button>
               <button
                 type="button"
                 onClick={() => cambiarSubAtc('CASOS')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  subAtc === 'CASOS'
-                    ? 'bg-pf-red text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer"
               >
-                Seguimiento Casos
+                Casos
               </button>
               <button
                 type="button"
                 onClick={() => cambiarSubAtc('PLANTA')}
-                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  subAtc === 'PLANTA'
-                    ? 'bg-pf-red text-white shadow-xs'
-                    : 'text-slate-600 hover:text-slate-900'
-                }`}
+                className="px-2.5 py-1 rounded-md text-slate-600 hover:text-slate-900 transition cursor-pointer"
               >
                 Base Planta
               </button>
             </div>
-          )}
-        </div>
+          </div>
 
-        <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={refrescarTodo}
             title="Actualizar"
-            className="pf-btn-secondary p-2 rounded-xl cursor-pointer"
+            className="pf-btn-secondary p-1.5 rounded-lg cursor-pointer"
           >
-            <RefreshCw className={`w-4 h-4 ${cargandoTickets ? 'animate-spin text-pf-red' : ''}`} />
+            <RefreshCw className={`w-3.5 h-3.5 ${cargandoTickets ? 'animate-spin text-pf-red' : ''}`} />
           </button>
-
-          {!mostrarPlanta && !mostrarBuscador && (
-            <button
-              type="button"
-              onClick={exportarCsv}
-              disabled={tickets.length === 0}
-              className="pf-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Exportar
-            </button>
-          )}
         </div>
-      </div>
+      ) : (
+        <>
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <div>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="text-2xl font-bold text-slate-900">{meta.titulo}</h1>
+                  <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
+                    {contadorHeader}
+                  </span>
+                </div>
+                <p className="text-xs text-slate-500 mt-0.5">{meta.subtitulo}</p>
+              </div>
 
-      <TicketsKpiBar
-        modo={modo}
-        resumen={resumen}
-        onFiltrarEstado={cambiarFiltroEstado}
-        onFiltrarDerivacion={cambiarFiltroDerivacion}
-        onCambiarSubAtc={cambiarSubAtc}
-      />
+              {modo === 'ATC' && (
+                <div className="inline-flex bg-white rounded-xl p-1 border border-slate-200/80 text-xs font-semibold">
+                  <button
+                    type="button"
+                    onClick={() => cambiarSubAtc('BUSCADOR')}
+                    className="px-3 py-1.5 rounded-lg text-slate-600 hover:text-slate-900 transition cursor-pointer"
+                  >
+                    Buscador
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cambiarSubAtc('CASOS')}
+                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      subAtc === 'CASOS'
+                        ? 'bg-pf-red text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Casos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => cambiarSubAtc('PLANTA')}
+                    className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                      subAtc === 'PLANTA'
+                        ? 'bg-pf-red text-white shadow-xs'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Base Planta
+                  </button>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={refrescarTodo}
+                title="Actualizar"
+                className="pf-btn-secondary p-2 rounded-xl cursor-pointer"
+              >
+                <RefreshCw className={`w-4 h-4 ${cargandoTickets ? 'animate-spin text-pf-red' : ''}`} />
+              </button>
+
+              {!mostrarPlanta && (
+                <button
+                  type="button"
+                  onClick={exportarCsv}
+                  disabled={tickets.length === 0}
+                  className="pf-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-semibold disabled:opacity-40 cursor-pointer"
+                >
+                  <Download className="w-3.5 h-3.5" />
+                  Exportar
+                </button>
+              )}
+            </div>
+          </div>
+
+          <TicketsKpiBar
+            modo={modo}
+            resumen={resumen}
+            onFiltrarEstado={cambiarFiltroEstado}
+            onFiltrarDerivacion={cambiarFiltroDerivacion}
+            onCambiarSubAtc={cambiarSubAtc}
+          />
+        </>
+      )}
 
       {mostrarBuscador ? (
         <AtcBuscadorWorkspace

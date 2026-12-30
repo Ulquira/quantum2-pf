@@ -20,13 +20,20 @@ export const ESTADOS_TICKET_ABIERTOS = new Set<string>([
   'PENDIENTE',
   'EN_ATENCION',
   'PROGRAMADO',
+  'EN CAMINO',
+  'EN PROCESO',
   'REPROGRAMA',
+  'REGESTION',
+  'RESCATE',
+  'AUSENTE',
 ]);
 
 export const ESTADOS_TICKET_FINALES = new Set<string>([
   'FINALIZADO',
   'ESCALADO',
   'CANCELADO',
+  'SIN FACILIDADES TÉCNICAS',
+  'INASISTENCIA',
 ]);
 
 export const formatearCodigoTicket = (

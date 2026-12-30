@@ -1,5 +1,5 @@
 // Etiqueta: Vista dedicada por area independiente (ATC, AT o VT) con filtros URL sincronizados
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
@@ -11,6 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../../../lib/apiClient';
+import type { CatalogoEstado } from '../../configuracion/types/configuracion.types';
 import { TicketsKpiBar, type ModoAreaTickets } from './TicketsKpiBar';
 import { AtcBuscadorWorkspace } from './AtcBuscadorWorkspace';
 import { PlantaClientesPanel } from './PlantaClientesPanel';
@@ -100,6 +101,8 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
   const [filtroDerivacion, setFiltroDerivacion] = useState(derivacionUrl);
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
   const [filtroEstado, setFiltroEstado] = useState(estadoUrl);
+  const [fechaDesde, setFechaDesde] = useState('');
+  const [fechaHasta, setFechaHasta] = useState('');
   const [soloUltimo, setSoloUltimo] = useState(estadoUrl !== 'ESCALADO');
   const [clienteNuevoTicket, setClienteNuevoTicket] = useState<PlantaCliente | null>(null);
   const [ticketSeleccionado, setTicketSeleccionado] = useState<string | number | null>(null);
@@ -135,6 +138,8 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
     filtroDerivacion,
     filtroDistrito,
     filtroEstado,
+    fechaDesde,
+    fechaHasta,
     soloUltimo,
   ]);
 
@@ -172,6 +177,23 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
     }
   };
 
+  const { data: itemsCatalogoEstados = [] } = useQuery({
+    queryKey: ['catalogo-estados', 'activos-completo'],
+    queryFn: async () => {
+      const { data } = await apiClient.get<CatalogoEstado[]>('/configuracion/estados', {
+        params: { activos: 1 },
+      });
+      return Array.isArray(data) ? data : [];
+    },
+    enabled: modo === 'VT',
+    staleTime: 5 * 60_000,
+  });
+
+  const estadosCatalogoVt = useMemo(
+    () => Array.from(new Set(itemsCatalogoEstados.map((i) => i.estado))),
+    [itemsCatalogoEstados]
+  );
+
   const { data: resumen = RESUMEN_VACIO, refetch: refetchResumen } = useQuery({
     queryKey: ['tickets-resumen'],
     queryFn: async () => {
@@ -206,6 +228,8 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
       filtroDerivacion,
       filtroDistrito,
       filtroEstado,
+      fechaDesde,
+      fechaHasta,
       soloUltimo,
     ],
     queryFn: async () => {
@@ -218,6 +242,8 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
           tipo_derivacion: filtroDerivacion !== 'TODOS' ? filtroDerivacion : undefined,
           distrito: filtroDistrito !== 'TODOS' ? filtroDistrito : undefined,
           estado: filtroEstado !== 'TODOS' ? filtroEstado : undefined,
+          fecha_desde: modo === 'VT' && fechaDesde ? fechaDesde : undefined,
+          fecha_hasta: modo === 'VT' && fechaHasta ? fechaHasta : undefined,
           solo_ultimo: soloUltimo ? '1' : '0',
         },
       });
@@ -452,6 +478,30 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
               />
             </div>
 
+            {modo === 'VT' && (
+              <div className="flex items-center gap-1.5 px-2 py-1 rounded-xl border border-slate-200/80 bg-white text-[11px]">
+                <span className="font-bold uppercase tracking-[0.04em] text-slate-400">
+                  Desde
+                </span>
+                <input
+                  type="date"
+                  value={fechaDesde}
+                  onChange={(e) => setFechaDesde(e.target.value)}
+                  className="font-mono text-slate-700 outline-none bg-transparent"
+                />
+                <span className="text-slate-300">|</span>
+                <span className="font-bold uppercase tracking-[0.04em] text-slate-400">
+                  Hasta
+                </span>
+                <input
+                  type="date"
+                  value={fechaHasta}
+                  onChange={(e) => setFechaHasta(e.target.value)}
+                  className="font-mono text-slate-700 outline-none bg-transparent"
+                />
+              </div>
+            )}
+
             <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-700 px-2.5 py-1.5 rounded-lg hover:bg-slate-50 cursor-pointer select-none">
               <input
                 type="checkbox"
@@ -466,7 +516,9 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
               filtroArea !== 'TODOS' ||
               filtroDerivacion !== 'TODOS' ||
               filtroDistrito !== 'TODOS' ||
-              filtroEstado !== 'TODOS') && (
+              filtroEstado !== 'TODOS' ||
+              fechaDesde !== '' ||
+              fechaHasta !== '') && (
               <button
                 type="button"
                 onClick={() => {
@@ -475,6 +527,8 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
                   cambiarFiltroDerivacion('TODOS');
                   setFiltroDistrito('TODOS');
                   cambiarFiltroEstado('TODOS');
+                  setFechaDesde('');
+                  setFechaHasta('');
                   setSoloUltimo(true);
                 }}
                 className="flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-pf-red hover:bg-pf-red/8 rounded-lg transition cursor-pointer"
@@ -485,6 +539,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
           </div>
 
           <TicketsTable
+            modo={modo}
             tickets={tickets}
             mostrarFiltroArea={modo === 'ATC'}
             filtroArea={filtroArea}
@@ -496,6 +551,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
             distritos={distritosTickets}
             filtroEstado={filtroEstado}
             onEstadoChange={cambiarFiltroEstado}
+            estadosDisponibles={modo === 'VT' ? estadosCatalogoVt : undefined}
             onSelectTicket={(t) => setTicketSeleccionado(t.id_ticket)}
           />
 

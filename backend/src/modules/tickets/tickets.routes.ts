@@ -1132,7 +1132,7 @@ ticketsRouter.patch('/:id', async (req, res) => {
     if (nuevoEstado !== estadoActual || estadoReq !== null) {
       campos.push('estado = ?');
       valores.push(nuevoEstado);
-      if (nuevoEstado === 'FINALIZADO' || nuevoEstado === 'CANCELADO') {
+      if (ESTADOS_TICKET_FINALES.has(nuevoEstado) && nuevoEstado !== 'ESCALADO') {
         campos.push('closed_at = COALESCE(closed_at, NOW())');
         accion = 'CIERRE';
       }
@@ -1145,14 +1145,16 @@ ticketsRouter.patch('/:id', async (req, res) => {
     valores.push(idTicket);
     await dbPool.query(`UPDATE dev_TICKETS SET ${campos.join(', ')} WHERE id_ticket = ?`, valores);
 
+    const subFinal = subestadoReq !== undefined ? subestadoReq : (actual.subestado as string | null);
+    const sufijoSub = subFinal ? ` · ${subFinal}` : '';
     const detalle =
       accion === 'TOMAR_CASO'
         ? `Caso tomado por ${actor?.usuario_nombre || 'asesor'}`
         : accion === 'ASIGNACION_VT'
-        ? `Asignado a ${partnerFinal || '-'} / ${cuadrillaFinal || '-'}`
+        ? `Asignado a ${partnerFinal || '-'} / ${cuadrillaFinal || '-'} (${nuevoEstado}${sufijoSub})`
         : accion === 'CIERRE'
-        ? `Ticket cerrado como ${nuevoEstado}${solucionReq ? ` · ${solucionReq}` : ''}`
-        : `Actualización de ticket (${nuevoEstado})`;
+        ? `Ticket cerrado como ${nuevoEstado}${sufijoSub}${solucionReq ? ` · ${solucionReq}` : ''}`
+        : `Actualización de ticket (${nuevoEstado}${sufijoSub})`;
 
     await registrarLogTicket(dbPool, {
       id_ticket: idTicket,

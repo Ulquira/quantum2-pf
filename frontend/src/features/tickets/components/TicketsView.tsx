@@ -419,7 +419,6 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
         <AtcBuscadorWorkspace
           onCrearTicket={setClienteNuevoTicket}
           onVerTicket={(id) => setTicketSeleccionado(id)}
-          onIrBasePlanta={() => cambiarSubAtc('PLANTA')}
         />
       ) : mostrarPlanta ? (
         <PlantaClientesPanel

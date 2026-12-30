@@ -25,7 +25,6 @@ import {
 interface Props {
   onCrearTicket: (cliente: PlantaCliente) => void;
   onVerTicket: (ticketId: string | number) => void;
-  onIrBasePlanta: () => void;
 }
 
 const CANALES = [
@@ -114,7 +113,6 @@ interface LogUnificado {
 export const AtcBuscadorWorkspace: React.FC<Props> = ({
   onCrearTicket,
   onVerTicket,
-  onIrBasePlanta,
 }) => {
   const queryClient = useQueryClient();
   const [termino, setTermino] = useState('');
@@ -331,15 +329,8 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
         <div className="flex-1 overflow-y-auto min-h-0 divide-y divide-slate-100">
           {/* Lista compacta de coincidencias */}
           {sinResultados && (
-            <div className="p-4 text-xs text-slate-500 space-y-2">
+            <div className="p-4 text-xs text-slate-500">
               <p>Sin resultados para &quot;{queryActiva}&quot;.</p>
-              <button
-                type="button"
-                onClick={onIrBasePlanta}
-                className="text-pf-red font-semibold hover:underline cursor-pointer"
-              >
-                Ir a Base Planta →
-              </button>
             </div>
           )}
 

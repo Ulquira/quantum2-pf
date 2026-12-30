@@ -123,12 +123,21 @@ export interface TicketDetalleResponse {
 export interface ResumenTickets {
   planta_total: number;
   planta_vigente: number;
+  at_total: number;
   at_activos: number;
   at_pendientes: number;
   at_en_atencion: number;
+  at_escalados: number;
+  at_finalizados: number;
+  at_los_rojo_activos: number;
+  at_los_verde_activos: number;
+  vt_total: number;
   vt_activos: number;
   vt_pendientes: number;
   vt_programados: number;
+  vt_finalizados: number;
+  vt_los_rojo_activos: number;
+  vt_los_verde_activos: number;
   los_rojo_activos: number;
   los_verde_activos: number;
   finalizados_hoy: number;

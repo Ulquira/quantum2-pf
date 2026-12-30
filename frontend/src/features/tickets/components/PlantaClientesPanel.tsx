@@ -19,6 +19,7 @@ import {
 } from '../types/ticket.types';
 
 interface Props {
+  estadoInicial?: string;
   onCrearTicket: (cliente: PlantaCliente) => void;
   onVerTicket: (codigoTicket: string) => void;
 }
@@ -45,6 +46,7 @@ const OPCIONES_ESTADO_SERVICIO = [
 const LIMIT = 25;
 
 export const PlantaClientesPanel: React.FC<Props> = ({
+  estadoInicial = 'TODOS',
   onCrearTicket,
   onVerTicket,
 }) => {
@@ -52,10 +54,14 @@ export const PlantaClientesPanel: React.FC<Props> = ({
   const [page, setPage] = useState(1);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
-  const [filtroEstado, setFiltroEstado] = useState('TODOS');
+  const [filtroEstado, setFiltroEstado] = useState(estadoInicial);
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
   const [importando, setImportando] = useState(false);
   const [progresoImport, setProgresoImport] = useState('');
+
+  useEffect(() => {
+    setFiltroEstado(estadoInicial);
+  }, [estadoInicial]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setBusquedaDebounced(busqueda.trim()), 250);

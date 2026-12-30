@@ -64,8 +64,8 @@ export const App: React.FC = () => {
     setSesion(user);
     if (user.rol === 'TECNICO') navigate('/apk', { replace: true });
     else if (user.rol === 'PARTNER') navigate('/operaciones', { replace: true });
-    else if (user.rol === 'ATC') navigate('/tickets?vista=PLANTA', { replace: true });
-    else if (user.rol === 'AT') navigate('/tickets?vista=AT', { replace: true });
+    else if (user.rol === 'ATC') navigate('/atc', { replace: true });
+    else if (user.rol === 'AT') navigate('/at', { replace: true });
     else navigate('/clientes', { replace: true });
   };
 
@@ -96,9 +96,9 @@ export const App: React.FC = () => {
     sesion.rol === 'PARTNER'
       ? '/operaciones'
       : sesion.rol === 'ATC'
-      ? '/tickets?vista=PLANTA'
+      ? '/atc'
       : sesion.rol === 'AT'
-      ? '/tickets?vista=AT'
+      ? '/at'
       : '/clientes';
 
   return (
@@ -113,7 +113,10 @@ export const App: React.FC = () => {
               element={<ClientesView onOrdenProgramada={() => navigate('/operaciones')} />}
             />
             <Route path="/operaciones" element={<OperacionesView />} />
-            <Route path="/tickets" element={<TicketsView />} />
+            <Route path="/atc" element={<TicketsView modo="ATC" />} />
+            <Route path="/at" element={<TicketsView modo="AT" />} />
+            <Route path="/vt" element={<TicketsView modo="VT" />} />
+            <Route path="/tickets" element={<Navigate to="/atc" replace />} />
             <Route path="/usuarios" element={<UsuariosView />} />
             <Route path="/configuracion/zonas" element={<ZonasConfigView />} />
             <Route path="/configuracion" element={<ConfiguracionView />} />

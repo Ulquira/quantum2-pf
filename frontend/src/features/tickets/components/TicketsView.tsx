@@ -1,4 +1,4 @@
-// Etiqueta: Vista principal de Averias / Tickets (Consulta Planta ATC, Bandeja AT, Bandeja VT y Todos)
+// Etiqueta: Vista dedicada por area independiente (ATC, AT o VT) con filtros URL sincronizados
 import React, { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -11,7 +11,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiClient } from '../../../lib/apiClient';
-import { TicketsKpiBar } from './TicketsKpiBar';
+import { TicketsKpiBar, type ModoAreaTickets } from './TicketsKpiBar';
 import { PlantaClientesPanel } from './PlantaClientesPanel';
 import { TicketsTable } from './TicketsTable';
 import { CrearTicketModal } from './CrearTicketModal';
@@ -22,7 +22,9 @@ import type {
   TicketItem,
 } from '../types/ticket.types';
 
-type VistaTickets = 'PLANTA' | 'AT' | 'VT' | 'TODOS';
+interface Props {
+  modo: ModoAreaTickets;
+}
 
 interface RespuestaTickets {
   data: TicketItem[];
@@ -42,43 +44,77 @@ const LIMIT = 25;
 const RESUMEN_VACIO: ResumenTickets = {
   planta_total: 0,
   planta_vigente: 0,
+  at_total: 0,
   at_activos: 0,
   at_pendientes: 0,
   at_en_atencion: 0,
+  at_escalados: 0,
+  at_finalizados: 0,
+  at_los_rojo_activos: 0,
+  at_los_verde_activos: 0,
+  vt_total: 0,
   vt_activos: 0,
   vt_pendientes: 0,
   vt_programados: 0,
+  vt_finalizados: 0,
+  vt_los_rojo_activos: 0,
+  vt_los_verde_activos: 0,
   los_rojo_activos: 0,
   los_verde_activos: 0,
   finalizados_hoy: 0,
 };
 
-export const TicketsView: React.FC = () => {
+const TITULOS_MODO: Record<ModoAreaTickets, { titulo: string; subtitulo: string }> = {
+  ATC: {
+    titulo: 'ATC — Atención al Cliente',
+    subtitulo: 'Consulta de planta total y creación de tickets hacia AT o VT',
+  },
+  AT: {
+    titulo: 'AT — Atención Tecnológica',
+    subtitulo: 'Bandeja de 1.ª línea (tickets AT-XXXX y escalamiento a VT)',
+  },
+  VT: {
+    titulo: 'VT — Visita Técnica',
+    subtitulo: 'Bandeja de 2.ª línea (tickets VT-XXXX, agenda y cuadrillas)',
+  },
+};
+
+export const TicketsView: React.FC<Props> = ({ modo }) => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
-  const vistaRaw = (searchParams.get('vista') || 'PLANTA').toUpperCase();
-  const vistaActiva: VistaTickets = ['PLANTA', 'AT', 'VT', 'TODOS'].includes(vistaRaw)
-    ? (vistaRaw as VistaTickets)
-    : 'PLANTA';
+
+  const subAtcRaw = (searchParams.get('sub') || 'PLANTA').toUpperCase();
+  const subAtc: 'PLANTA' | 'CASOS' = subAtcRaw === 'CASOS' ? 'CASOS' : 'PLANTA';
+  const estadoServicioUrl = (searchParams.get('estado_servicio') || 'TODOS').toUpperCase();
+  const estadoUrl = (searchParams.get('estado') || 'TODOS').toUpperCase();
+  const derivacionUrl = (searchParams.get('derivacion') || 'TODOS').toUpperCase();
 
   const [page, setPage] = useState(1);
   const [busqueda, setBusqueda] = useState('');
   const [busquedaDebounced, setBusquedaDebounced] = useState('');
   const [filtroArea, setFiltroArea] = useState('TODOS');
-  const [filtroDerivacion, setFiltroDerivacion] = useState('TODOS');
+  const [filtroDerivacion, setFiltroDerivacion] = useState(derivacionUrl);
   const [filtroDistrito, setFiltroDistrito] = useState('TODOS');
-  const [filtroEstado, setFiltroEstado] = useState('TODOS');
-  const [soloUltimo, setSoloUltimo] = useState(true);
+  const [filtroEstado, setFiltroEstado] = useState(estadoUrl);
+  const [soloUltimo, setSoloUltimo] = useState(estadoUrl !== 'ESCALADO');
   const [clienteNuevoTicket, setClienteNuevoTicket] = useState<PlantaCliente | null>(null);
   const [ticketSeleccionado, setTicketSeleccionado] = useState<string | number | null>(null);
 
-  const cambiarVista = (nueva: VistaTickets) => {
-    const next = new URLSearchParams(searchParams);
-    next.set('vista', nueva);
-    setSearchParams(next, { replace: true });
+  useEffect(() => {
+    setFiltroEstado(estadoUrl);
+    if (estadoUrl === 'ESCALADO') {
+      setSoloUltimo(false);
+    }
+  }, [estadoUrl, modo]);
+
+  useEffect(() => {
+    setFiltroDerivacion(derivacionUrl);
+  }, [derivacionUrl, modo]);
+
+  useEffect(() => {
     setPage(1);
     setFiltroArea('TODOS');
-  };
+  }, [modo]);
 
   useEffect(() => {
     const t = window.setTimeout(() => setBusquedaDebounced(busqueda.trim()), 250);
@@ -87,7 +123,47 @@ export const TicketsView: React.FC = () => {
 
   useEffect(() => {
     setPage(1);
-  }, [vistaActiva, busquedaDebounced, filtroArea, filtroDerivacion, filtroDistrito, filtroEstado, soloUltimo]);
+  }, [
+    modo,
+    subAtc,
+    busquedaDebounced,
+    filtroArea,
+    filtroDerivacion,
+    filtroDistrito,
+    filtroEstado,
+    soloUltimo,
+  ]);
+
+  const cambiarSubAtc = (nuevoSub: 'PLANTA' | 'CASOS', estadoServicio?: string) => {
+    const next = new URLSearchParams();
+    if (nuevoSub === 'CASOS') {
+      next.set('sub', 'CASOS');
+    } else if (estadoServicio && estadoServicio !== 'TODOS') {
+      next.set('estado_servicio', estadoServicio);
+    }
+    setSearchParams(next, { replace: true });
+  };
+
+  const cambiarFiltroEstado = (nuevoEstado: string) => {
+    setFiltroEstado(nuevoEstado);
+    if (nuevoEstado === 'ESCALADO') setSoloUltimo(false);
+    if (modo !== 'ATC') {
+      const next = new URLSearchParams(searchParams);
+      if (!nuevoEstado || nuevoEstado === 'TODOS') next.delete('estado');
+      else next.set('estado', nuevoEstado);
+      setSearchParams(next, { replace: true });
+    }
+  };
+
+  const cambiarFiltroDerivacion = (nuevaDeriv: string) => {
+    setFiltroDerivacion(nuevaDeriv);
+    if (modo !== 'ATC') {
+      const next = new URLSearchParams(searchParams);
+      if (!nuevaDeriv || nuevaDeriv === 'TODOS') next.delete('derivacion');
+      else next.set('derivacion', nuevaDeriv);
+      setSearchParams(next, { replace: true });
+    }
+  };
 
   const { data: resumen = RESUMEN_VACIO, refetch: refetchResumen } = useQuery({
     queryKey: ['tickets-resumen'],
@@ -98,10 +174,11 @@ export const TicketsView: React.FC = () => {
     refetchInterval: 30_000,
   });
 
+  const mostrarPlanta = modo === 'ATC' && subAtc === 'PLANTA';
   const areaParam =
-    vistaActiva === 'AT'
+    modo === 'AT'
       ? 'AT'
-      : vistaActiva === 'VT'
+      : modo === 'VT'
       ? 'VT'
       : filtroArea !== 'TODOS'
       ? filtroArea
@@ -114,7 +191,7 @@ export const TicketsView: React.FC = () => {
   } = useQuery({
     queryKey: [
       'tickets',
-      vistaActiva,
+      modo,
       page,
       busquedaDebounced,
       areaParam,
@@ -138,7 +215,7 @@ export const TicketsView: React.FC = () => {
       });
       return data;
     },
-    enabled: vistaActiva !== 'PLANTA',
+    enabled: !mostrarPlanta,
     placeholderData: keepPreviousData,
   });
 
@@ -149,7 +226,7 @@ export const TicketsView: React.FC = () => {
 
   const refrescarTodo = () => {
     refetchResumen();
-    if (vistaActiva !== 'PLANTA') refetchTickets();
+    if (!mostrarPlanta) refetchTickets();
     queryClient.invalidateQueries({ queryKey: ['planta-clientes'] });
   };
 
@@ -192,45 +269,54 @@ export const TicketsView: React.FC = () => {
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `tickets_${vistaActiva.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
+    a.download = `tickets_${modo.toLowerCase()}_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
     URL.revokeObjectURL(url);
   };
+
+  const meta = TITULOS_MODO[modo];
+  const contadorHeader = mostrarPlanta ? resumen.planta_total : totalTickets;
 
   return (
     <div className="p-4 lg:p-5 space-y-4 w-full pf-fade-in">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <div className="flex items-center gap-2.5">
-            <h1 className="text-2xl font-bold text-slate-900">Averías / Tickets</h1>
-            <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
-              {vistaActiva === 'PLANTA' ? resumen.planta_total : totalTickets}
-            </span>
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="text-2xl font-bold text-slate-900">{meta.titulo}</h1>
+              <span className="font-mono tabular-nums bg-slate-900/5 border border-slate-200/80 text-slate-700 text-xs font-semibold px-2.5 py-0.5 rounded-full">
+                {contadorHeader}
+              </span>
+            </div>
+            <p className="text-xs text-slate-500 mt-0.5">{meta.subtitulo}</p>
           </div>
 
-          <div className="inline-flex bg-white rounded-xl p-1 border border-slate-200/80 text-xs font-semibold">
-            {(
-              [
-                { id: 'PLANTA', label: 'Planta (ATC)' },
-                { id: 'AT', label: 'AT (1ra Línea)' },
-                { id: 'VT', label: 'VT (2da Línea)' },
-                { id: 'TODOS', label: 'Todos' },
-              ] as const
-            ).map((tab) => (
+          {modo === 'ATC' && (
+            <div className="inline-flex bg-white rounded-xl p-1 border border-slate-200/80 text-xs font-semibold">
               <button
-                key={tab.id}
                 type="button"
-                onClick={() => cambiarVista(tab.id)}
+                onClick={() => cambiarSubAtc('PLANTA')}
                 className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  vistaActiva === tab.id
+                  subAtc === 'PLANTA'
                     ? 'bg-pf-red text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {tab.label}
+                Planta de Clientes
               </button>
-            ))}
-          </div>
+              <button
+                type="button"
+                onClick={() => cambiarSubAtc('CASOS')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  subAtc === 'CASOS'
+                    ? 'bg-pf-red text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Seguimiento Casos
+              </button>
+            </div>
+          )}
         </div>
 
         <div className="flex items-center gap-2">
@@ -243,7 +329,7 @@ export const TicketsView: React.FC = () => {
             <RefreshCw className={`w-4 h-4 ${cargandoTickets ? 'animate-spin text-pf-red' : ''}`} />
           </button>
 
-          {vistaActiva !== 'PLANTA' && (
+          {!mostrarPlanta && (
             <button
               type="button"
               onClick={exportarCsv}
@@ -258,13 +344,16 @@ export const TicketsView: React.FC = () => {
       </div>
 
       <TicketsKpiBar
+        modo={modo}
         resumen={resumen}
-        onSelectVista={cambiarVista}
-        onSelectDerivacion={(deriv) => setFiltroDerivacion(deriv)}
+        onFiltrarEstado={cambiarFiltroEstado}
+        onFiltrarDerivacion={cambiarFiltroDerivacion}
+        onCambiarSubAtc={cambiarSubAtc}
       />
 
-      {vistaActiva === 'PLANTA' ? (
+      {mostrarPlanta ? (
         <PlantaClientesPanel
+          estadoInicial={estadoServicioUrl}
           onCrearTicket={setClienteNuevoTicket}
           onVerTicket={(cod) => setTicketSeleccionado(cod)}
         />
@@ -275,7 +364,13 @@ export const TicketsView: React.FC = () => {
               <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
-                placeholder="Buscar AT-0001, VT-0001, caso, DNI, cliente o cuadrilla..."
+                placeholder={
+                  modo === 'AT'
+                    ? 'Buscar AT-0001, caso, DNI, cliente o motivo...'
+                    : modo === 'VT'
+                    ? 'Buscar VT-0001, caso, DNI, cliente o cuadrilla...'
+                    : 'Buscar AT-0001, VT-0001, caso, DNI o cliente...'
+                }
                 value={busqueda}
                 onChange={(e) => setBusqueda(e.target.value)}
                 className="pf-input w-full pl-9 pr-3 py-2 text-xs text-slate-900 placeholder:text-slate-400"
@@ -302,9 +397,10 @@ export const TicketsView: React.FC = () => {
                 onClick={() => {
                   setBusqueda('');
                   setFiltroArea('TODOS');
-                  setFiltroDerivacion('TODOS');
+                  cambiarFiltroDerivacion('TODOS');
                   setFiltroDistrito('TODOS');
-                  setFiltroEstado('TODOS');
+                  cambiarFiltroEstado('TODOS');
+                  setSoloUltimo(true);
                 }}
                 className="flex items-center gap-1 px-2.5 py-2 text-xs font-semibold text-pf-red hover:bg-pf-red/8 rounded-lg transition cursor-pointer"
               >
@@ -315,16 +411,16 @@ export const TicketsView: React.FC = () => {
 
           <TicketsTable
             tickets={tickets}
-            mostrarFiltroArea={vistaActiva === 'TODOS'}
+            mostrarFiltroArea={modo === 'ATC'}
             filtroArea={filtroArea}
             onAreaChange={setFiltroArea}
             filtroDerivacion={filtroDerivacion}
-            onDerivacionChange={setFiltroDerivacion}
+            onDerivacionChange={cambiarFiltroDerivacion}
             filtroDistrito={filtroDistrito}
             onDistritoChange={setFiltroDistrito}
             distritos={distritosTickets}
             filtroEstado={filtroEstado}
-            onEstadoChange={setFiltroEstado}
+            onEstadoChange={cambiarFiltroEstado}
             onSelectTicket={(t) => setTicketSeleccionado(t.id_ticket)}
           />
 

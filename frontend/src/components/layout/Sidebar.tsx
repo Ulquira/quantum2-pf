@@ -5,25 +5,29 @@ import { useQuery } from '@tanstack/react-query';
 import {
   CalendarClock,
   ClipboardList,
-  LifeBuoy,
+  Headphones,
+  Headset,
   LogOut,
   PanelLeftClose,
   PanelLeftOpen,
   SlidersHorizontal,
   UserCog,
+  Wrench,
 } from 'lucide-react';
 import { PeruFibraLogo } from '../brand/PeruFibraLogo';
 import { SidebarGroup } from './SidebarGroup';
 import { apiClient } from '../../lib/apiClient';
 import type { SesionUsuario } from '../../features/auth/types/auth.types';
+import type { ResumenTickets } from '../../features/tickets/types/ticket.types';
 
-export type ModuloSistema = 'CLIENTES' | 'OPERACIONES' | 'TICKETS' | 'USUARIOS' | 'CONFIGURACION';
-
-interface ResumenTicketsSidebar {
-  planta_total: number;
-  at_activos: number;
-  vt_activos: number;
-}
+export type ModuloSistema =
+  | 'CLIENTES'
+  | 'OPERACIONES'
+  | 'ATC'
+  | 'AT'
+  | 'VT'
+  | 'USUARIOS'
+  | 'CONFIGURACION';
 
 interface ResumenSidebarData {
     programacion: {
@@ -68,7 +72,9 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   const [abiertos, setAbiertos] = useState<Record<string, boolean>>({
     PROGRAMACION: location.pathname === '/clientes',
     OPERACIONES: location.pathname === '/operaciones',
-    TICKETS: location.pathname === '/tickets',
+    ATC: location.pathname === '/atc',
+    AT: location.pathname === '/at',
+    VT: location.pathname === '/vt',
     USUARIOS: location.pathname === '/usuarios',
     CONFIGURACION: location.pathname.startsWith('/configuracion'),
   });
@@ -85,7 +91,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   const { data: resumenTickets } = useQuery({
     queryKey: ['tickets-resumen'],
     queryFn: async () => {
-      const { data } = await apiClient.get<ResumenTicketsSidebar>('/tickets/resumen');
+      const { data } = await apiClient.get<ResumenTickets>('/tickets/resumen');
       return data;
     },
     refetchInterval: 30_000,
@@ -106,23 +112,26 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
 
   const puedeProgramacion = ['ADMIN', 'SUPERVISOR', 'ASESOR'].includes(usuario.rol);
   const puedeOperaciones = ['ADMIN', 'SUPERVISOR', 'PARTNER'].includes(usuario.rol);
-  const puedeTickets = ['ADMIN', 'SUPERVISOR', 'ASESOR', 'ATC', 'AT', 'PARTNER'].includes(
-    usuario.rol
-  );
+  const puedeAtc = ['ADMIN', 'SUPERVISOR', 'ASESOR', 'ATC'].includes(usuario.rol);
+  const puedeAt = ['ADMIN', 'SUPERVISOR', 'AT'].includes(usuario.rol);
+  const puedeVt = ['ADMIN', 'SUPERVISOR', 'PARTNER'].includes(usuario.rol);
+  const puedeAlgunAreaAverias = puedeAtc || puedeAt || puedeVt;
   const puedeUsuarios = ['ADMIN', 'SUPERVISOR'].includes(usuario.rol);
   const puedeConfig = ['ADMIN', 'SUPERVISOR'].includes(usuario.rol);
 
   const esClientes = location.pathname === '/clientes';
   const esOperaciones = location.pathname === '/operaciones';
-  const esTickets = location.pathname === '/tickets';
+  const esAtc = location.pathname === '/atc';
+  const esAt = location.pathname === '/at';
+  const esVt = location.pathname === '/vt';
   const esUsuarios = location.pathname === '/usuarios';
   const esConfig = location.pathname.startsWith('/configuracion');
   const estadoUrl = searchParams.get('estado') || 'TODOS';
+  const derivacionUrl = (searchParams.get('derivacion') || 'TODOS').toUpperCase();
   const validacionUrl = (searchParams.get('validacion') || 'APROBADOS').toUpperCase();
   const segmentoUrl = (searchParams.get('segmento') || 'TODOS').toUpperCase();
-  const vistaTicketsUrl = (
-    searchParams.get('vista') || (usuario.rol === 'PARTNER' ? 'VT' : 'PLANTA')
-  ).toUpperCase();
+  const subAtc = (searchParams.get('sub') || 'PLANTA').toUpperCase();
+  const estadoServicioUrl = (searchParams.get('estado_servicio') || 'TODOS').toUpperCase();
 
   const iniciales =
     `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'U';
@@ -248,75 +257,179 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
               />
             )}
 
-            {puedeTickets && (
+            {puedeAlgunAreaAverias && !colapsado && (
+              <div className="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
+                Atención y Averías
+              </div>
+            )}
+
+            {puedeAtc && (
               <SidebarGroup
-                label="Averías / Tickets"
-                icon={LifeBuoy}
-                activoPadre={esTickets}
-                abierto={Boolean(abiertos.TICKETS)}
+                label="ATC"
+                icon={Headset}
+                activoPadre={esAtc}
+                abierto={Boolean(abiertos.ATC)}
                 colapsado={colapsado}
-                total={
-                  resumenTickets
-                    ? Number(resumenTickets.at_activos || 0) +
-                      Number(resumenTickets.vt_activos || 0)
-                    : undefined
-                }
-                onToggle={() =>
-                  manejarClickGrupo(
-                    'TICKETS',
-                    usuario.rol === 'PARTNER'
-                      ? '/tickets?vista=VT'
-                      : usuario.rol === 'AT'
-                      ? '/tickets?vista=AT'
-                      : '/tickets?vista=PLANTA',
-                    esTickets
-                  )
-                }
+                total={resumenTickets?.planta_total}
+                onToggle={() => manejarClickGrupo('ATC', '/atc', esAtc)}
                 subItems={[
-                  ...(usuario.rol !== 'PARTNER'
-                    ? [
-                        {
-                          id: 'tkt-planta',
-                          label: 'Consulta Planta',
-                          count: resumenTickets?.planta_total,
-                          activo: esTickets && vistaTicketsUrl === 'PLANTA',
-                          dotClass: 'bg-sky-400',
-                          onClick: () => navigate('/tickets?vista=PLANTA'),
-                        },
-                        {
-                          id: 'tkt-at',
-                          label: 'Bandeja AT (1ra)',
-                          count: resumenTickets?.at_activos,
-                          activo: esTickets && vistaTicketsUrl === 'AT',
-                          dotClass: 'bg-pf-yellow',
-                          onClick: () => navigate('/tickets?vista=AT'),
-                        },
-                      ]
-                    : []),
                   {
-                    id: 'tkt-vt',
-                    label: 'Bandeja VT (2da)',
-                    count: resumenTickets?.vt_activos,
-                    activo: esTickets && vistaTicketsUrl === 'VT',
-                    dotClass: 'bg-pf-red',
-                    onClick: () => navigate('/tickets?vista=VT'),
+                    id: 'atc-planta',
+                    label: 'Planta Total',
+                    count: resumenTickets?.planta_total,
+                    activo: esAtc && subAtc === 'PLANTA' && estadoServicioUrl === 'TODOS',
+                    dotClass: 'bg-sky-400',
+                    onClick: () => navigate('/atc'),
                   },
-                  ...(usuario.rol !== 'PARTNER'
-                    ? [
-                        {
-                          id: 'tkt-todos',
-                          label: 'Todos los Tickets',
-                          count: resumenTickets
-                            ? Number(resumenTickets.at_activos || 0) +
-                              Number(resumenTickets.vt_activos || 0)
-                            : undefined,
-                          activo: esTickets && vistaTicketsUrl === 'TODOS',
-                          onClick: () => navigate('/tickets?vista=TODOS'),
-                        },
-                      ]
-                    : []),
+                  {
+                    id: 'atc-vigentes',
+                    label: 'Vigentes',
+                    count: resumenTickets?.planta_vigente,
+                    activo: esAtc && subAtc === 'PLANTA' && estadoServicioUrl === 'VIGENTE',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/atc?estado_servicio=VIGENTE'),
+                  },
+                  {
+                    id: 'atc-casos',
+                    label: 'Seguimiento Casos',
+                    count: resumenTickets
+                      ? Number(resumenTickets.at_activos || 0) +
+                        Number(resumenTickets.vt_activos || 0)
+                      : undefined,
+                    activo: esAtc && subAtc === 'CASOS',
+                    dotClass: 'bg-pf-yellow',
+                    onClick: () => navigate('/atc?sub=CASOS'),
+                  },
                 ]}
               />
+            )}
+
+            {puedeAt && (
+              <SidebarGroup
+                label="AT"
+                icon={Headphones}
+                activoPadre={esAt}
+                abierto={Boolean(abiertos.AT)}
+                colapsado={colapsado}
+                total={resumenTickets?.at_activos}
+                onToggle={() => manejarClickGrupo('AT', '/at', esAt)}
+                subItems={[
+                  {
+                    id: 'at-todos',
+                    label: 'Todos AT',
+                    count: resumenTickets?.at_total,
+                    activo: esAt && estadoUrl === 'TODOS' && derivacionUrl === 'TODOS',
+                    onClick: () => navigate('/at'),
+                  },
+                  {
+                    id: 'at-pendiente',
+                    label: 'Pendientes',
+                    count: resumenTickets?.at_pendientes,
+                    activo: esAt && estadoUrl === 'PENDIENTE',
+                    dotClass: 'bg-slate-400',
+                    onClick: () => navigate('/at?estado=PENDIENTE'),
+                  },
+                  {
+                    id: 'at-en-atencion',
+                    label: 'En Atención',
+                    count: resumenTickets?.at_en_atencion,
+                    activo: esAt && estadoUrl === 'EN_ATENCION',
+                    dotClass: 'bg-pf-yellow',
+                    onClick: () => navigate('/at?estado=EN_ATENCION'),
+                  },
+                  {
+                    id: 'at-los-rojo',
+                    label: 'Los.Rojo',
+                    count: resumenTickets?.at_los_rojo_activos,
+                    activo: esAt && derivacionUrl === 'LOS_ROJO',
+                    dotClass: 'bg-pf-red',
+                    onClick: () => navigate('/at?derivacion=LOS_ROJO'),
+                  },
+                  {
+                    id: 'at-escalados',
+                    label: 'Escalados a VT',
+                    count: resumenTickets?.at_escalados,
+                    activo: esAt && estadoUrl === 'ESCALADO',
+                    dotClass: 'bg-violet-400',
+                    onClick: () => navigate('/at?estado=ESCALADO'),
+                  },
+                  {
+                    id: 'at-finalizados',
+                    label: 'Finalizados',
+                    count: resumenTickets?.at_finalizados,
+                    activo: esAt && estadoUrl === 'FINALIZADO',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/at?estado=FINALIZADO'),
+                  },
+                ]}
+              />
+            )}
+
+            {puedeVt && (
+              <SidebarGroup
+                label="VT"
+                icon={Wrench}
+                activoPadre={esVt}
+                abierto={Boolean(abiertos.VT)}
+                colapsado={colapsado}
+                total={resumenTickets?.vt_activos}
+                onToggle={() => manejarClickGrupo('VT', '/vt', esVt)}
+                subItems={[
+                  {
+                    id: 'vt-todos',
+                    label: 'Todos VT',
+                    count: resumenTickets?.vt_total,
+                    activo: esVt && estadoUrl === 'TODOS' && derivacionUrl === 'TODOS',
+                    onClick: () => navigate('/vt'),
+                  },
+                  {
+                    id: 'vt-pendiente',
+                    label: 'Pendientes',
+                    count: resumenTickets?.vt_pendientes,
+                    activo: esVt && estadoUrl === 'PENDIENTE',
+                    dotClass: 'bg-slate-400',
+                    onClick: () => navigate('/vt?estado=PENDIENTE'),
+                  },
+                  {
+                    id: 'vt-programado',
+                    label: 'Programados',
+                    count: resumenTickets?.vt_programados,
+                    activo: esVt && estadoUrl === 'PROGRAMADO',
+                    dotClass: 'bg-pf-yellow',
+                    onClick: () => navigate('/vt?estado=PROGRAMADO'),
+                  },
+                  {
+                    id: 'vt-los-rojo',
+                    label: 'Los.Rojo',
+                    count: resumenTickets?.vt_los_rojo_activos,
+                    activo: esVt && derivacionUrl === 'LOS_ROJO',
+                    dotClass: 'bg-pf-red',
+                    onClick: () => navigate('/vt?derivacion=LOS_ROJO'),
+                  },
+                  {
+                    id: 'vt-los-verde',
+                    label: 'Los.Verde',
+                    count: resumenTickets?.vt_los_verde_activos,
+                    activo: esVt && derivacionUrl === 'LOS_VERDE',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/vt?derivacion=LOS_VERDE'),
+                  },
+                  {
+                    id: 'vt-finalizados',
+                    label: 'Finalizados',
+                    count: resumenTickets?.vt_finalizados,
+                    activo: esVt && estadoUrl === 'FINALIZADO',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/vt?estado=FINALIZADO'),
+                  },
+                ]}
+              />
+            )}
+
+            {(puedeUsuarios || puedeConfig) && !colapsado && (
+              <div className="px-3 pt-4 pb-1 text-[10px] font-bold uppercase tracking-[0.14em] text-neutral-500">
+                Administración
+              </div>
             )}
 
             {puedeUsuarios && (

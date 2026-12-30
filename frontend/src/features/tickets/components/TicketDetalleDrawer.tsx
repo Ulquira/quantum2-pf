@@ -202,6 +202,11 @@ export const TicketDetalleDrawer: React.FC<Props> = ({
                   {etiquetaDerivacionOnt(ticket.tipo_derivacion)}
                 </span>
               )}
+              {ticket?.derivacion_detalle && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-white/10 text-white/90">
+                  {ticket.derivacion_detalle}
+                </span>
+              )}
             </div>
             {ticket && (
               <div className="text-[11px] text-slate-300 font-mono mt-0.5">

@@ -1,5 +1,6 @@
 // Etiqueta: Esquema DDL idempotente para modulo de tickets, planta total de clientes y correlativos por area
 import { dbPool } from '../config/db';
+import { SEMILLA_TIPIFICACIONES } from '../config/semillaTipificaciones';
 
 const SEMILLA_SECUENCIAS_TICKETS: [string, string, number, number][] = [
   ['AT', 'Atención Tecnológica (1ra Línea)', 0, 4],
@@ -152,4 +153,77 @@ export const ensureTablasTickets = async (): Promise<void> => {
       INDEX idx_atc_int_fecha (created_at)
     )
   `);
+
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS dev_TIPIFICACIONES (
+      id_tipificacion INT AUTO_INCREMENT PRIMARY KEY,
+      codigo_externo INT NULL,
+      area_destino VARCHAR(20) NOT NULL DEFAULT 'AT',
+      area_codigo VARCHAR(30) NOT NULL DEFAULT 'AT',
+      medio VARCHAR(100) NOT NULL,
+      tipo VARCHAR(120) NOT NULL,
+      motivo VARCHAR(220) NOT NULL,
+      derivacion VARCHAR(160) NOT NULL DEFAULT 'OTRO',
+      tipo_derivacion_ont VARCHAR(20) NOT NULL DEFAULT 'OTRO',
+      hashtags TEXT NULL,
+      roles_permitidos JSON NULL,
+      activo TINYINT(1) NOT NULL DEFAULT 1,
+      orden INT NOT NULL DEFAULT 100,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+      UNIQUE KEY uk_tipif_clave (area_destino, area_codigo, medio, tipo, motivo),
+      INDEX idx_tipif_area_activo (area_destino, activo),
+      INDEX idx_tipif_medio_tipo (medio, tipo)
+    )
+  `);
+
+  const [conteoTipifRows] = await dbPool.query(
+    'SELECT COUNT(*) AS total FROM dev_TIPIFICACIONES'
+  );
+  const totalTipif = Number(
+    (conteoTipifRows as { total: number }[])[0]?.total || 0
+  );
+  if (totalTipif === 0 && SEMILLA_TIPIFICACIONES.length > 0) {
+    const valores = SEMILLA_TIPIFICACIONES.map((item) => [
+      item.codigo_externo,
+      item.area_destino,
+      item.area_codigo,
+      item.medio,
+      item.tipo,
+      item.motivo,
+      item.derivacion,
+      item.tipo_derivacion_ont,
+      item.hashtags,
+      JSON.stringify(item.roles_permitidos),
+      item.activo,
+      item.orden,
+    ]);
+    await dbPool.query(
+      `INSERT IGNORE INTO dev_TIPIFICACIONES (
+         codigo_externo, area_destino, area_codigo,
+         medio, tipo, motivo,
+         derivacion, tipo_derivacion_ont, hashtags,
+         roles_permitidos, activo, orden
+       ) VALUES ?`,
+      [valores]
+    );
+  }
+
+  const [colTipifId] = await dbPool.query(
+    "SHOW COLUMNS FROM dev_TICKETS LIKE 'id_tipificacion'"
+  );
+  if (Array.isArray(colTipifId) && colTipifId.length === 0) {
+    await dbPool.query(
+      'ALTER TABLE dev_TICKETS ADD COLUMN id_tipificacion INT NULL AFTER tipo_derivacion'
+    );
+  }
+
+  const [colDerivDetalle] = await dbPool.query(
+    "SHOW COLUMNS FROM dev_TICKETS LIKE 'derivacion_detalle'"
+  );
+  if (Array.isArray(colDerivDetalle) && colDerivDetalle.length === 0) {
+    await dbPool.query(
+      'ALTER TABLE dev_TICKETS ADD COLUMN derivacion_detalle VARCHAR(160) NULL AFTER id_tipificacion'
+    );
+  }
 };

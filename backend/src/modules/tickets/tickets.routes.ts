@@ -9,6 +9,14 @@ import {
   registrarLogTicket,
   type AccionLogTicket,
 } from '../../services/ticketSecuenciaService';
+import {
+  actualizarTipificacion,
+  crearTipificacion,
+  eliminarTipificacion,
+  importarTipificacionesLote,
+  listarTipificaciones,
+  obtenerTipificacionPorId,
+} from '../../services/tipificacionesService';
 import { requerirRoles } from '../../shared/authMiddleware';
 import {
   ESTADOS_TICKET_ABIERTOS,
@@ -598,13 +606,27 @@ ticketsRouter.get('/', async (req, res) => {
 // Etiqueta: Creacion atomica de ticket (CASO-xxxx + AT-xxxx o VT-xxxx) con validacion de estado y reiterativo
 ticketsRouter.post('/', async (req, res) => {
   const codPedido = String(req.body?.cod_pedido || '').trim();
-  const areaDestinoRaw = String(req.body?.area_destino || '').trim().toUpperCase();
-  const tipoDerivacion = normalizarDerivacionOnt(req.body?.tipo_derivacion);
-  const medio = req.body?.medio ? String(req.body.medio).trim().slice(0, 80) : null;
-  const tipoAveria = req.body?.tipo_averia
+  const idTipificacionRaw = req.body?.id_tipificacion;
+  const idTipificacion =
+    idTipificacionRaw !== undefined &&
+    idTipificacionRaw !== null &&
+    /^\d+$/.test(String(idTipificacionRaw).trim())
+      ? Number(idTipificacionRaw)
+      : null;
+
+  let areaDestinoRaw = String(req.body?.area_destino || '').trim().toUpperCase();
+  let tipoDerivacionRaw = req.body?.tipo_derivacion;
+  let derivacionDetalle = req.body?.derivacion_detalle
+    ? String(req.body.derivacion_detalle).trim().slice(0, 160)
+    : null;
+  let medio = req.body?.medio ? String(req.body.medio).trim().slice(0, 80) : null;
+  let tipoAveria = req.body?.tipo_averia
     ? String(req.body.tipo_averia).trim().slice(0, 120)
     : null;
-  const motivo = req.body?.motivo ? String(req.body.motivo).trim().slice(0, 200) : null;
+  let motivo = req.body?.motivo ? String(req.body.motivo).trim().slice(0, 200) : null;
+  const canal = req.body?.canal
+    ? String(req.body.canal).trim().toUpperCase().slice(0, 40)
+    : 'LLAMADA_ENTRANTE';
   const telefonoContacto = req.body?.telefono_contacto
     ? String(req.body.telefono_contacto).trim().slice(0, 60)
     : null;
@@ -621,11 +643,29 @@ ticketsRouter.post('/', async (req, res) => {
     return res.status(400).json({ error: 'Código de pedido obligatorio.' });
   }
 
-  if (!esAreaTicketValida(areaDestinoRaw)) {
-    return res.status(400).json({ error: 'Área destino inválida. Seleccione AT o VT.' });
-  }
-
   try {
+    let tipifResueltaId: number | null = null;
+    if (idTipificacion) {
+      const tipif = await obtenerTipificacionPorId(idTipificacion);
+      if (tipif) {
+        tipifResueltaId = tipif.id_tipificacion;
+        if (!areaDestinoRaw && esAreaTicketValida(tipif.area_destino)) {
+          areaDestinoRaw = tipif.area_destino;
+        }
+        if (!medio) medio = tipif.medio.slice(0, 80);
+        if (!tipoAveria) tipoAveria = tipif.tipo.slice(0, 120);
+        if (!motivo) motivo = tipif.motivo.slice(0, 200);
+        if (!derivacionDetalle) derivacionDetalle = tipif.derivacion.slice(0, 160);
+        if (!tipoDerivacionRaw) tipoDerivacionRaw = tipif.tipo_derivacion_ont;
+      }
+    }
+
+    const tipoDerivacion = normalizarDerivacionOnt(tipoDerivacionRaw);
+
+    if (!esAreaTicketValida(areaDestinoRaw)) {
+      return res.status(400).json({ error: 'Área destino inválida. Seleccione AT o VT.' });
+    }
+
     const cliente = await plantaClientesProvider.obtenerPorCodPedido(codPedido);
     if (!cliente) {
       return res.status(404).json({ error: 'El cliente no existe en la planta.' });
@@ -681,12 +721,12 @@ ticketsRouter.post('/', async (req, res) => {
         `INSERT INTO dev_TICKETS (
            codigo_ticket, codigo_caso, ticket_origen_id,
            cod_pedido, dni_cliente, nom_cliente, estado_servicio_al_crear,
-           area_origen, area_actual, tipo_derivacion,
+           area_origen, area_actual, tipo_derivacion, id_tipificacion, derivacion_detalle,
            medio, tipo_averia, motivo, estado, subestado, es_ultimo_del_caso,
            telefono_contacto, direccion_cliente, distrito, zona,
            asesor_atc_id, asesor_atc_nombre,
            fecha_programacion, tramo, obs_atc, datos_tecnicos
-         ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+         ) VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'PENDIENTE', NULL, 1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         [
           codigoTicket,
           codigoCaso,
@@ -697,6 +737,8 @@ ticketsRouter.post('/', async (req, res) => {
           areaOrigen,
           areaDestinoRaw,
           tipoDerivacion,
+          tipifResueltaId,
+          derivacionDetalle,
           medio,
           tipoAveria,
           motivo,
@@ -726,15 +768,17 @@ ticketsRouter.post('/', async (req, res) => {
         usuario_id: actor?.usuario_id,
         usuario_nombre: actor?.usuario_nombre,
         usuario_rol: actor?.usuario_rol,
-        detalle: `Ticket ${codigoTicket} creado para ${areaDestinoRaw} (${tipoDerivacion})${tipoAveria ? ` · ${tipoAveria}` : ''}`,
+        detalle: `Ticket ${codigoTicket} creado para ${areaDestinoRaw} (${derivacionDetalle || tipoDerivacion})${tipoAveria ? ` · ${tipoAveria}` : ''}`,
         cambios: {
           tipo_derivacion: tipoDerivacion,
+          derivacion_detalle: derivacionDetalle,
+          id_tipificacion: tipifResueltaId,
           estado_servicio: cliente.estado_servicio,
           reiterativo: Boolean(ticketActivo),
         },
       });
 
-      // Registro automatico de la interaccion ATC al generar un ticket
+      // Registro automatico de la interaccion ATC al generar un ticket (canal separado de medio/categoria)
       await conn.query(
         `INSERT INTO dev_ATC_INTERACCIONES (
            cod_pedido, dni_cliente, nom_cliente,
@@ -747,7 +791,7 @@ ticketsRouter.post('/', async (req, res) => {
           cliente.cod_pedido,
           cliente.dni_cliente || '',
           cliente.nom_cliente,
-          (medio || 'LLAMADA_ENTRANTE').slice(0, 40),
+          canal,
           (tipoAveria || 'AVERIA').slice(0, 80),
           `DERIVADO_${areaDestinoRaw}`,
           telefonoContacto || cliente.telefono || cliente.telefono_alternativo,
@@ -779,6 +823,117 @@ ticketsRouter.post('/', async (req, res) => {
     res.status(500).json({ error: (error as Error).message });
   }
 });
+
+// Etiqueta: ABM e importacion de la tabla maestra de tipificaciones (antes de /:id/detalle)
+ticketsRouter.get('/tipificaciones', async (req, res) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    const area = String(req.query.area || '').trim();
+    const medio = String(req.query.medio || '').trim();
+    const incluirInactivas =
+      req.query.incluir_inactivas === '1' || req.query.incluir_inactivas === 'true';
+    const filtrarRol = req.query.filtrar_rol === '1' || req.query.filtrar_rol === 'true';
+
+    const resultado = await listarTipificaciones({
+      q,
+      area,
+      medio,
+      incluirInactivas,
+      rolFiltrar: filtrarRol ? req.usuarioAuth?.rol : undefined,
+    });
+    res.json(resultado);
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+ticketsRouter.post(
+  '/tipificaciones/importar',
+  requerirRoles('ADMIN', 'SUPERVISOR'),
+  async (req, res) => {
+    const registros: Record<string, unknown>[] = req.body?.registros || [];
+    if (!Array.isArray(registros) || registros.length === 0) {
+      return res.status(400).json({ error: 'El archivo no contiene registros válidos.' });
+    }
+    try {
+      const resultado = await importarTipificacionesLote(registros);
+      if (resultado.importados === 0) {
+        return res.status(400).json({
+          error: 'No se encontraron filas válidas con Medio, Tipo y Motivo.',
+        });
+      }
+      res.json({ ok: true, ...resultado });
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  }
+);
+
+ticketsRouter.post(
+  '/tipificaciones',
+  requerirRoles('ADMIN', 'SUPERVISOR'),
+  async (req, res) => {
+    try {
+      const creada = await crearTipificacion(req.body || {});
+      res.status(201).json({ ok: true, data: creada });
+    } catch (error) {
+      const msg = (error as Error).message;
+      const code = (error as { code?: string }).code;
+      if (code === 'ER_DUP_ENTRY') {
+        return res.status(409).json({
+          error: 'Ya existe una tipificación idéntica (misma área, medio, tipo y motivo).',
+        });
+      }
+      res.status(400).json({ error: msg });
+    }
+  }
+);
+
+ticketsRouter.patch(
+  '/tipificaciones/:id',
+  requerirRoles('ADMIN', 'SUPERVISOR'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'ID de tipificación inválido.' });
+    }
+    try {
+      const actualizada = await actualizarTipificacion(id, req.body || {});
+      if (!actualizada) {
+        return res.status(404).json({ error: 'Tipificación no encontrada.' });
+      }
+      res.json({ ok: true, data: actualizada });
+    } catch (error) {
+      const code = (error as { code?: string }).code;
+      if (code === 'ER_DUP_ENTRY') {
+        return res.status(409).json({
+          error: 'Ya existe otra tipificación con la misma combinación (área, medio, tipo y motivo).',
+        });
+      }
+      res.status(400).json({ error: (error as Error).message });
+    }
+  }
+);
+
+ticketsRouter.delete(
+  '/tipificaciones/:id',
+  requerirRoles('ADMIN', 'SUPERVISOR'),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isInteger(id) || id <= 0) {
+      return res.status(400).json({ error: 'ID de tipificación inválido.' });
+    }
+    try {
+      const resultado = await eliminarTipificacion(id);
+      if (!resultado) {
+        return res.status(404).json({ error: 'Tipificación no encontrada.' });
+      }
+      res.json(resultado);
+    } catch (error) {
+      res.status(500).json({ error: (error as Error).message });
+    }
+  }
+);
 
 // Etiqueta: Detalle completo del ticket, cadena de tickets del caso y timeline de auditoria
 ticketsRouter.get('/:id/detalle', async (req, res) => {

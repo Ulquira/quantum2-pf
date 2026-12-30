@@ -490,6 +490,13 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                     dotClass: 'bg-pf-yellow',
                     onClick: () => navigate('/configuracion/zonas'),
                   },
+                  {
+                    id: 'cfg-tipificaciones',
+                    label: 'Tipificaciones',
+                    activo: location.pathname === '/configuracion/tipificaciones',
+                    dotClass: 'bg-sky-400',
+                    onClick: () => navigate('/configuracion/tipificaciones'),
+                  },
                 ]}
               />
             )}

@@ -34,6 +34,11 @@ const ZonasConfigView = lazy(() =>
     default: m.ZonasConfigView,
   }))
 );
+const TipificacionesConfigView = lazy(() =>
+  import('./features/configuracion/components/TipificacionesConfigView').then((m) => ({
+    default: m.TipificacionesConfigView,
+  }))
+);
 const TicketsView = lazy(() =>
   import('./features/tickets/components/TicketsView').then((m) => ({
     default: m.TicketsView,
@@ -118,6 +123,7 @@ export const App: React.FC = () => {
             <Route path="/vt" element={<TicketsView modo="VT" />} />
             <Route path="/tickets" element={<Navigate to="/atc" replace />} />
             <Route path="/usuarios" element={<UsuariosView />} />
+            <Route path="/configuracion/tipificaciones" element={<TipificacionesConfigView />} />
             <Route path="/configuracion/zonas" element={<ZonasConfigView />} />
             <Route path="/configuracion" element={<ConfiguracionView />} />
             <Route path="*" element={<Navigate to={rutaPorDefecto} replace />} />

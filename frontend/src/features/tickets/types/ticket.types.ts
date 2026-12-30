@@ -4,6 +4,23 @@ export type AreaTicket = 'AT' | 'VT';
 export type TipoDerivacionOnt = 'LOS_ROJO' | 'LOS_VERDE' | 'OTRO';
 export type EstadoServicioPlanta = 'VIGENTE' | 'SUSPENSION' | 'BAJA';
 
+export interface TipificacionItem {
+  id_tipificacion: number;
+  codigo_externo: number | null;
+  area_destino: string;
+  area_codigo: string;
+  medio: string;
+  tipo: string;
+  motivo: string;
+  motivo_derivacion: string;
+  derivacion: string;
+  tipo_derivacion_ont: TipoDerivacionOnt | string;
+  hashtags: string;
+  roles_permitidos: string[];
+  activo: number;
+  orden: number;
+}
+
 export type EstadoTicket =
   | 'PENDIENTE'
   | 'EN_ATENCION'
@@ -96,6 +113,8 @@ export interface TicketItem {
   area_origen: string;
   area_actual: AreaTicket;
   tipo_derivacion: TipoDerivacionOnt;
+  id_tipificacion?: number | null;
+  derivacion_detalle?: string | null;
   medio: string | null;
   tipo_averia: string | null;
   motivo: string | null;

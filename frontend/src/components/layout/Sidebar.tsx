@@ -130,8 +130,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   const derivacionUrl = (searchParams.get('derivacion') || 'TODOS').toUpperCase();
   const validacionUrl = (searchParams.get('validacion') || 'APROBADOS').toUpperCase();
   const segmentoUrl = (searchParams.get('segmento') || 'TODOS').toUpperCase();
-  const subAtc = (searchParams.get('sub') || 'PLANTA').toUpperCase();
-  const estadoServicioUrl = (searchParams.get('estado_servicio') || 'TODOS').toUpperCase();
+  const subAtc = (searchParams.get('sub') || 'BUSCADOR').toUpperCase();
 
   const iniciales =
     `${usuario.nombres?.[0] || ''}${usuario.apellidos?.[0] || ''}`.toUpperCase() || 'U';
@@ -270,24 +269,15 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 activoPadre={esAtc}
                 abierto={Boolean(abiertos.ATC)}
                 colapsado={colapsado}
-                total={resumenTickets?.planta_total}
+                total={resumenTickets?.interacciones_hoy}
                 onToggle={() => manejarClickGrupo('ATC', '/atc', esAtc)}
                 subItems={[
                   {
-                    id: 'atc-planta',
-                    label: 'Planta Total',
-                    count: resumenTickets?.planta_total,
-                    activo: esAtc && subAtc === 'PLANTA' && estadoServicioUrl === 'TODOS',
+                    id: 'atc-buscador',
+                    label: 'Buscador Cliente',
+                    activo: esAtc && subAtc === 'BUSCADOR',
                     dotClass: 'bg-sky-400',
                     onClick: () => navigate('/atc'),
-                  },
-                  {
-                    id: 'atc-vigentes',
-                    label: 'Vigentes',
-                    count: resumenTickets?.planta_vigente,
-                    activo: esAtc && subAtc === 'PLANTA' && estadoServicioUrl === 'VIGENTE',
-                    dotClass: 'bg-emerald-400',
-                    onClick: () => navigate('/atc?estado_servicio=VIGENTE'),
                   },
                   {
                     id: 'atc-casos',
@@ -299,6 +289,14 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                     activo: esAtc && subAtc === 'CASOS',
                     dotClass: 'bg-pf-yellow',
                     onClick: () => navigate('/atc?sub=CASOS'),
+                  },
+                  {
+                    id: 'atc-planta',
+                    label: 'Base Planta',
+                    count: resumenTickets?.planta_total,
+                    activo: esAtc && subAtc === 'PLANTA',
+                    dotClass: 'bg-emerald-400',
+                    onClick: () => navigate('/atc?sub=PLANTA'),
                   },
                 ]}
               />

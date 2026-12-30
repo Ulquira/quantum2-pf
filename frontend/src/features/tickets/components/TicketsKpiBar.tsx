@@ -7,6 +7,7 @@ import {
   CheckCircle2,
   Clock,
   Headphones,
+  PhoneCall,
   Radio,
   Users,
   Wifi,
@@ -21,7 +22,7 @@ interface Props {
   resumen: ResumenTickets;
   onFiltrarEstado?: (estado: string) => void;
   onFiltrarDerivacion?: (derivacion: string) => void;
-  onCambiarSubAtc?: (sub: 'PLANTA' | 'CASOS', estadoServicio?: string) => void;
+  onCambiarSubAtc?: (sub: 'BUSCADOR' | 'PLANTA' | 'CASOS', estadoServicio?: string) => void;
 }
 
 export const TicketsKpiBar: React.FC<Props> = ({
@@ -35,12 +36,21 @@ export const TicketsKpiBar: React.FC<Props> = ({
     modo === 'ATC'
       ? [
           {
+            id: 'atc-llamadas',
+            label: 'Llamadas Hoy',
+            valor: resumen.interacciones_hoy,
+            sub: 'Registradas',
+            icon: PhoneCall,
+            iconBg: 'bg-sky-50 text-sky-600',
+            onClick: () => onCambiarSubAtc?.('BUSCADOR'),
+          },
+          {
             id: 'atc-planta',
             label: 'Planta Total',
             valor: resumen.planta_total,
-            sub: 'Base importada',
+            sub: 'Base clientes',
             icon: Users,
-            iconBg: 'bg-sky-50 text-sky-600',
+            iconBg: 'bg-slate-100 text-slate-600',
             onClick: () => onCambiarSubAtc?.('PLANTA', 'TODOS'),
           },
           {
@@ -207,11 +217,7 @@ export const TicketsKpiBar: React.FC<Props> = ({
         ];
 
   return (
-    <div
-      className={`grid grid-cols-2 md:grid-cols-3 ${
-        modo === 'ATC' ? 'xl:grid-cols-5' : 'xl:grid-cols-6'
-      } gap-2.5`}
-    >
+    <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-2.5">
       {tarjetas.map((t) => {
         const Icon = t.icon;
         return (

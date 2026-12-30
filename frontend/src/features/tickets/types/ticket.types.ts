@@ -37,9 +37,50 @@ export interface PlantaCliente {
   evento_masivo: string | null;
   datos_servicio: Record<string, unknown> | null;
   tickets_activos_count?: number;
+  interacciones_count?: number;
   ultimo_ticket_codigo?: string | null;
   ultimo_ticket_estado?: string | null;
   actualizado_en?: string | null;
+}
+
+export interface AtcInteraccionItem {
+  id_interaccion: number;
+  cod_pedido: string;
+  dni_cliente: string;
+  nom_cliente: string;
+  canal: string;
+  categoria: string;
+  resultado: string;
+  telefono_contacto: string | null;
+  resumen: string;
+  id_ticket: number | null;
+  codigo_ticket: string | null;
+  asesor_id: string | null;
+  asesor_nombre: string | null;
+  asesor_rol: string | null;
+  created_at: string;
+}
+
+export interface ContratoResumenDni {
+  cod_pedido: string;
+  estado_servicio: EstadoServicioPlanta;
+  plan: string | null;
+  distrito: string | null;
+  direccion: string | null;
+}
+
+export interface AtcExpedienteResponse {
+  cliente: PlantaCliente;
+  contratos_mismo_dni: ContratoResumenDni[];
+  tickets: TicketItem[];
+  tickets_activos: TicketItem[];
+  interacciones: AtcInteraccionItem[];
+  resumen_cliente: {
+    total_interacciones: number;
+    total_tickets: number;
+    tickets_activos: number;
+    ultima_interaccion_at: string | null;
+  };
 }
 
 export interface TicketItem {
@@ -123,6 +164,7 @@ export interface TicketDetalleResponse {
 export interface ResumenTickets {
   planta_total: number;
   planta_vigente: number;
+  interacciones_hoy: number;
   at_total: number;
   at_activos: number;
   at_pendientes: number;

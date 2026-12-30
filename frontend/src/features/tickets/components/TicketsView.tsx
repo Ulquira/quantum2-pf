@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import { apiClient } from '../../../lib/apiClient';
 import { TicketsKpiBar, type ModoAreaTickets } from './TicketsKpiBar';
+import { AtcBuscadorWorkspace } from './AtcBuscadorWorkspace';
 import { PlantaClientesPanel } from './PlantaClientesPanel';
 import { TicketsTable } from './TicketsTable';
 import { CrearTicketModal } from './CrearTicketModal';
@@ -44,6 +45,7 @@ const LIMIT = 25;
 const RESUMEN_VACIO: ResumenTickets = {
   planta_total: 0,
   planta_vigente: 0,
+  interacciones_hoy: 0,
   at_total: 0,
   at_activos: 0,
   at_pendientes: 0,
@@ -67,7 +69,7 @@ const RESUMEN_VACIO: ResumenTickets = {
 const TITULOS_MODO: Record<ModoAreaTickets, { titulo: string; subtitulo: string }> = {
   ATC: {
     titulo: 'ATC — Atención al Cliente',
-    subtitulo: 'Consulta de planta total y creación de tickets hacia AT o VT',
+    subtitulo: 'Búsqueda por documento, historial de llamadas y creación de tickets AT/VT',
   },
   AT: {
     titulo: 'AT — Atención Tecnológica',
@@ -83,8 +85,9 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const subAtcRaw = (searchParams.get('sub') || 'PLANTA').toUpperCase();
-  const subAtc: 'PLANTA' | 'CASOS' = subAtcRaw === 'CASOS' ? 'CASOS' : 'PLANTA';
+  const subAtcRaw = (searchParams.get('sub') || 'BUSCADOR').toUpperCase();
+  const subAtc: 'BUSCADOR' | 'CASOS' | 'PLANTA' =
+    subAtcRaw === 'CASOS' ? 'CASOS' : subAtcRaw === 'PLANTA' ? 'PLANTA' : 'BUSCADOR';
   const estadoServicioUrl = (searchParams.get('estado_servicio') || 'TODOS').toUpperCase();
   const estadoUrl = (searchParams.get('estado') || 'TODOS').toUpperCase();
   const derivacionUrl = (searchParams.get('derivacion') || 'TODOS').toUpperCase();
@@ -134,12 +137,15 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
     soloUltimo,
   ]);
 
-  const cambiarSubAtc = (nuevoSub: 'PLANTA' | 'CASOS', estadoServicio?: string) => {
+  const cambiarSubAtc = (nuevoSub: 'BUSCADOR' | 'PLANTA' | 'CASOS', estadoServicio?: string) => {
     const next = new URLSearchParams();
     if (nuevoSub === 'CASOS') {
       next.set('sub', 'CASOS');
-    } else if (estadoServicio && estadoServicio !== 'TODOS') {
-      next.set('estado_servicio', estadoServicio);
+    } else if (nuevoSub === 'PLANTA') {
+      next.set('sub', 'PLANTA');
+      if (estadoServicio && estadoServicio !== 'TODOS') {
+        next.set('estado_servicio', estadoServicio);
+      }
     }
     setSearchParams(next, { replace: true });
   };
@@ -174,6 +180,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
     refetchInterval: 30_000,
   });
 
+  const mostrarBuscador = modo === 'ATC' && subAtc === 'BUSCADOR';
   const mostrarPlanta = modo === 'ATC' && subAtc === 'PLANTA';
   const areaParam =
     modo === 'AT'
@@ -215,7 +222,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
       });
       return data;
     },
-    enabled: !mostrarPlanta,
+    enabled: !mostrarPlanta && !mostrarBuscador,
     placeholderData: keepPreviousData,
   });
 
@@ -226,8 +233,10 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
 
   const refrescarTodo = () => {
     refetchResumen();
-    if (!mostrarPlanta) refetchTickets();
+    if (!mostrarPlanta && !mostrarBuscador) refetchTickets();
     queryClient.invalidateQueries({ queryKey: ['planta-clientes'] });
+    queryClient.invalidateQueries({ queryKey: ['atc-expediente'] });
+    queryClient.invalidateQueries({ queryKey: ['atc-buscar'] });
   };
 
   const exportarCsv = () => {
@@ -275,7 +284,11 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
   };
 
   const meta = TITULOS_MODO[modo];
-  const contadorHeader = mostrarPlanta ? resumen.planta_total : totalTickets;
+  const contadorHeader = mostrarBuscador
+    ? resumen.interacciones_hoy
+    : mostrarPlanta
+    ? resumen.planta_total
+    : totalTickets;
 
   return (
     <div className="p-4 lg:p-5 space-y-4 w-full pf-fade-in">
@@ -295,14 +308,14 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
             <div className="inline-flex bg-white rounded-xl p-1 border border-slate-200/80 text-xs font-semibold">
               <button
                 type="button"
-                onClick={() => cambiarSubAtc('PLANTA')}
+                onClick={() => cambiarSubAtc('BUSCADOR')}
                 className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
-                  subAtc === 'PLANTA'
+                  subAtc === 'BUSCADOR'
                     ? 'bg-pf-red text-white shadow-xs'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                Planta de Clientes
+                Buscador Cliente
               </button>
               <button
                 type="button"
@@ -314,6 +327,17 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
                 }`}
               >
                 Seguimiento Casos
+              </button>
+              <button
+                type="button"
+                onClick={() => cambiarSubAtc('PLANTA')}
+                className={`px-3 py-1.5 rounded-lg transition cursor-pointer ${
+                  subAtc === 'PLANTA'
+                    ? 'bg-pf-red text-white shadow-xs'
+                    : 'text-slate-600 hover:text-slate-900'
+                }`}
+              >
+                Base Planta
               </button>
             </div>
           )}
@@ -329,7 +353,7 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
             <RefreshCw className={`w-4 h-4 ${cargandoTickets ? 'animate-spin text-pf-red' : ''}`} />
           </button>
 
-          {!mostrarPlanta && (
+          {!mostrarPlanta && !mostrarBuscador && (
             <button
               type="button"
               onClick={exportarCsv}
@@ -351,7 +375,13 @@ export const TicketsView: React.FC<Props> = ({ modo }) => {
         onCambiarSubAtc={cambiarSubAtc}
       />
 
-      {mostrarPlanta ? (
+      {mostrarBuscador ? (
+        <AtcBuscadorWorkspace
+          onCrearTicket={setClienteNuevoTicket}
+          onVerTicket={(id) => setTicketSeleccionado(id)}
+          onIrBasePlanta={() => cambiarSubAtc('PLANTA')}
+        />
+      ) : mostrarPlanta ? (
         <PlantaClientesPanel
           estadoInicial={estadoServicioUrl}
           onCrearTicket={setClienteNuevoTicket}

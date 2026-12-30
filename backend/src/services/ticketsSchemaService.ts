@@ -128,4 +128,28 @@ export const ensureTablasTickets = async (): Promise<void> => {
       INDEX idx_tlog_fecha (fecha_evento)
     )
   `);
+
+  await dbPool.query(`
+    CREATE TABLE IF NOT EXISTS dev_ATC_INTERACCIONES (
+      id_interaccion INT AUTO_INCREMENT PRIMARY KEY,
+      cod_pedido VARCHAR(80) NOT NULL,
+      dni_cliente VARCHAR(30) NOT NULL,
+      nom_cliente VARCHAR(220) NOT NULL,
+      canal VARCHAR(40) NOT NULL DEFAULT 'LLAMADA_ENTRANTE',
+      categoria VARCHAR(80) NOT NULL DEFAULT 'CONSULTA',
+      resultado VARCHAR(80) NOT NULL DEFAULT 'REGISTRADO',
+      telefono_contacto VARCHAR(60) NULL,
+      resumen TEXT NOT NULL,
+      id_ticket INT NULL,
+      codigo_ticket VARCHAR(24) NULL,
+      asesor_id VARCHAR(64) NULL,
+      asesor_nombre VARCHAR(160) NULL,
+      asesor_rol VARCHAR(30) NULL,
+      created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      INDEX idx_atc_int_dni (dni_cliente),
+      INDEX idx_atc_int_pedido (cod_pedido),
+      INDEX idx_atc_int_ticket (id_ticket),
+      INDEX idx_atc_int_fecha (created_at)
+    )
+  `);
 };

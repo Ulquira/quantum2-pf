@@ -80,7 +80,7 @@ ticketsRouter.get('/resumen', async (_req, res) => {
   }
 
   try {
-    const [[plantaRows], [ticketRows]] = await Promise.all([
+    const [[plantaRows], [ticketRows], [interRows]] = await Promise.all([
       dbPool.query(
         `SELECT
            COUNT(*) AS planta_total,
@@ -109,14 +109,23 @@ ticketsRouter.get('/resumen', async (_req, res) => {
            SUM(CASE WHEN estado = 'FINALIZADO' AND DATE(closed_at) = CURDATE() THEN 1 ELSE 0 END) AS finalizados_hoy
          FROM dev_TICKETS`
       ),
+      dbPool
+        .query(
+          `SELECT COUNT(*) AS interacciones_hoy
+           FROM dev_ATC_INTERACCIONES
+           WHERE DATE(created_at) = CURDATE()`
+        )
+        .catch(() => [[{ interacciones_hoy: 0 }]]),
     ]);
 
     const p = (plantaRows as Record<string, number | null>[])[0] || {};
     const t = (ticketRows as Record<string, number | null>[])[0] || {};
+    const i = (interRows as Record<string, number | null>[])[0] || {};
 
     const payload = {
       planta_total: Number(p.planta_total || 0),
       planta_vigente: Number(p.planta_vigente || 0),
+      interacciones_hoy: Number(i.interacciones_hoy || 0),
       at_total: Number(t.at_total || 0),
       at_activos: Number(t.at_activos || 0),
       at_pendientes: Number(t.at_pendientes || 0),
@@ -139,6 +148,230 @@ ticketsRouter.get('/resumen', async (_req, res) => {
 
     cacheResumenTickets = { payload, expiraMs: ahora + 10_000 };
     res.json(payload);
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+// Etiqueta: Buscador rapido ATC por Documento/DNI, Codigo de Pedido o Nombre
+ticketsRouter.get('/atc/buscar', async (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 2) {
+    return res.json({ data: [] });
+  }
+
+  const like = `%${q}%`;
+  try {
+    const [rows] = await dbPool.query(
+      `SELECT
+         p.cod_pedido,
+         p.cod_pedido_win,
+         p.dni_cliente,
+         p.nom_cliente,
+         p.estado_servicio,
+         p.subestado_servicio,
+         p.situacion,
+         p.plan,
+         p.telefono,
+         p.telefono_alternativo,
+         p.direccion,
+         p.departamento,
+         p.provincia,
+         p.distrito,
+         COALESCE(NULLIF(TRIM(zd.zona), ''), NULLIF(TRIM(p.zona), '')) AS zona,
+         p.fecha_instalacion,
+         p.fecha_activacion,
+         p.fecha_baja,
+         p.fecha_ultima_suspension,
+         p.evento_masivo,
+         p.datos_servicio,
+         COALESCE(ta.activos, 0) AS tickets_activos_count,
+         COALESCE(ic.total_int, 0) AS interacciones_count,
+         ult.codigo_ticket AS ultimo_ticket_codigo,
+         ult.estado AS ultimo_ticket_estado
+       FROM dev_PLANTA_CLIENTES p
+       LEFT JOIN dev_ZONAS_DISTRITO zd ON zd.distrito_norm = UPPER(TRIM(p.distrito))
+       LEFT JOIN (
+         SELECT cod_pedido, COUNT(*) AS activos
+         FROM dev_TICKETS
+         WHERE estado IN (${ESTADOS_ABIERTOS_SQL})
+         GROUP BY cod_pedido
+       ) ta ON ta.cod_pedido = p.cod_pedido
+       LEFT JOIN (
+         SELECT cod_pedido, COUNT(*) AS total_int
+         FROM dev_ATC_INTERACCIONES
+         GROUP BY cod_pedido
+       ) ic ON ic.cod_pedido = p.cod_pedido
+       LEFT JOIN (
+         SELECT t1.cod_pedido, t1.codigo_ticket, t1.estado
+         FROM dev_TICKETS t1
+         INNER JOIN (
+           SELECT cod_pedido, MAX(id_ticket) AS max_id
+           FROM dev_TICKETS
+           GROUP BY cod_pedido
+         ) t2 ON t1.id_ticket = t2.max_id
+       ) ult ON ult.cod_pedido = p.cod_pedido
+       WHERE p.dni_cliente = ?
+          OR p.cod_pedido = ?
+          OR p.cod_pedido_win = ?
+          OR p.dni_cliente LIKE ?
+          OR p.cod_pedido LIKE ?
+          OR p.nom_cliente LIKE ?
+          OR p.telefono LIKE ?
+       ORDER BY
+         CASE
+           WHEN p.dni_cliente = ? OR p.cod_pedido = ? THEN 0
+           ELSE 1
+         END,
+         CASE WHEN p.estado_servicio = 'VIGENTE' THEN 0 ELSE 1 END,
+         p.actualizado_en DESC
+       LIMIT 15`,
+      [q, q, q, like, like, like, like, q, q]
+    );
+
+    const data = (rows as Record<string, unknown>[]).map((r) => ({
+      ...r,
+      datos_servicio: parsearJsonObjeto(r.datos_servicio),
+      tickets_activos_count: Number(r.tickets_activos_count || 0),
+      interacciones_count: Number(r.interacciones_count || 0),
+    }));
+
+    res.json({ data });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+// Etiqueta: Expediente 360 del cliente (perfil, contratos por DNI, tickets e interacciones ATC)
+ticketsRouter.get('/atc/cliente/:codPedido/expediente', async (req, res) => {
+  const codPedido = String(req.params.codPedido || '').trim();
+  if (!codPedido) {
+    return res.status(400).json({ error: 'Código de pedido requerido.' });
+  }
+
+  try {
+    const cliente = await plantaClientesProvider.obtenerPorCodPedido(codPedido);
+    if (!cliente) {
+      return res.status(404).json({ error: 'Cliente no encontrado en la planta.' });
+    }
+
+    const dni = (cliente.dni_cliente || '').trim();
+
+    const [[contratosRows], [ticketsRows], [interaccionesRows]] = await Promise.all([
+      dni
+        ? dbPool.query(
+            `SELECT cod_pedido, estado_servicio, plan, distrito, direccion
+             FROM dev_PLANTA_CLIENTES
+             WHERE dni_cliente = ?
+             ORDER BY CASE WHEN estado_servicio = 'VIGENTE' THEN 0 ELSE 1 END, cod_pedido DESC`,
+            [dni]
+          )
+        : Promise.resolve([[]]),
+      dbPool.query(
+        dni
+          ? `SELECT * FROM dev_TICKETS
+             WHERE cod_pedido = ? OR (dni_cliente <> '' AND dni_cliente = ?)
+             ORDER BY id_ticket DESC`
+          : `SELECT * FROM dev_TICKETS
+             WHERE cod_pedido = ?
+             ORDER BY id_ticket DESC`,
+        dni ? [codPedido, dni] : [codPedido]
+      ),
+      dbPool.query(
+        dni
+          ? `SELECT * FROM dev_ATC_INTERACCIONES
+             WHERE cod_pedido = ? OR (dni_cliente <> '' AND dni_cliente = ?)
+             ORDER BY id_interaccion DESC`
+          : `SELECT * FROM dev_ATC_INTERACCIONES
+             WHERE cod_pedido = ?
+             ORDER BY id_interaccion DESC`,
+        dni ? [codPedido, dni] : [codPedido]
+      ),
+    ]);
+
+    const tickets = (ticketsRows as Record<string, unknown>[]).map((t) => ({
+      ...t,
+      datos_tecnicos: parsearJsonObjeto(t.datos_tecnicos),
+    }));
+    const ticketsActivos = tickets.filter((t) =>
+      ESTADOS_TICKET_ABIERTOS.has(String((t as Record<string, unknown>).estado || '').toUpperCase())
+    );
+    const interacciones = interaccionesRows as Record<string, unknown>[];
+    const ultimaInt = interacciones[0];
+
+    res.json({
+      cliente: {
+        ...cliente,
+        tickets_activos_count: ticketsActivos.length,
+        interacciones_count: interacciones.length,
+        ultimo_ticket_codigo: tickets[0] ? String((tickets[0] as Record<string, unknown>).codigo_ticket) : null,
+        ultimo_ticket_estado: tickets[0] ? String((tickets[0] as Record<string, unknown>).estado) : null,
+      },
+      contratos_mismo_dni: contratosRows,
+      tickets,
+      tickets_activos: ticketsActivos,
+      interacciones,
+      resumen_cliente: {
+        total_interacciones: interacciones.length,
+        total_tickets: tickets.length,
+        tickets_activos: ticketsActivos.length,
+        ultima_interaccion_at: ultimaInt ? ultimaInt.created_at : null,
+      },
+    });
+  } catch (error) {
+    res.status(500).json({ error: (error as Error).message });
+  }
+});
+
+// Etiqueta: Registro de cada llamada/interaccion ATC (con o sin ticket AT/VT)
+ticketsRouter.post('/atc/interacciones', async (req, res) => {
+  const codPedido = String(req.body?.cod_pedido || '').trim();
+  const canal = String(req.body?.canal || 'LLAMADA_ENTRANTE').trim().toUpperCase().slice(0, 40);
+  const categoria = String(req.body?.categoria || 'CONSULTA').trim().toUpperCase().slice(0, 80);
+  const resultado = String(req.body?.resultado || 'SEGUIMIENTO_REGISTRADO')
+    .trim()
+    .toUpperCase()
+    .slice(0, 80);
+  const telefonoContacto = req.body?.telefono_contacto
+    ? String(req.body.telefono_contacto).trim().slice(0, 60)
+    : null;
+  const resumen = String(req.body?.resumen || '').trim();
+
+  if (!codPedido || !resumen) {
+    return res.status(400).json({ error: 'Código de pedido y resumen de la llamada son obligatorios.' });
+  }
+
+  try {
+    const cliente = await plantaClientesProvider.obtenerPorCodPedido(codPedido);
+    if (!cliente) {
+      return res.status(404).json({ error: 'El cliente no existe en la planta.' });
+    }
+
+    const actor = await extraerActorRequest(req);
+    const [result] = await dbPool.query<ResultSetHeader>(
+      `INSERT INTO dev_ATC_INTERACCIONES (
+         cod_pedido, dni_cliente, nom_cliente,
+         canal, categoria, resultado,
+         telefono_contacto, resumen,
+         asesor_id, asesor_nombre, asesor_rol
+       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        cliente.cod_pedido,
+        cliente.dni_cliente || '',
+        cliente.nom_cliente,
+        canal,
+        categoria,
+        resultado,
+        telefonoContacto || cliente.telefono || cliente.telefono_alternativo,
+        resumen,
+        actor?.usuario_id ?? null,
+        actor?.usuario_nombre ?? null,
+        actor?.usuario_rol ?? null,
+      ]
+    );
+
+    invalidarCacheTickets();
+    res.status(201).json({ ok: true, id_interaccion: Number(result.insertId) });
   } catch (error) {
     res.status(500).json({ error: (error as Error).message });
   }
@@ -485,6 +718,32 @@ ticketsRouter.post('/', async (req, res) => {
           reiterativo: Boolean(ticketActivo),
         },
       });
+
+      // Registro automatico de la interaccion ATC al generar un ticket
+      await conn.query(
+        `INSERT INTO dev_ATC_INTERACCIONES (
+           cod_pedido, dni_cliente, nom_cliente,
+           canal, categoria, resultado,
+           telefono_contacto, resumen,
+           id_ticket, codigo_ticket,
+           asesor_id, asesor_nombre, asesor_rol
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        [
+          cliente.cod_pedido,
+          cliente.dni_cliente || '',
+          cliente.nom_cliente,
+          (medio || 'LLAMADA_ENTRANTE').slice(0, 40),
+          (tipoAveria || 'AVERIA').slice(0, 80),
+          `DERIVADO_${areaDestinoRaw}`,
+          telefonoContacto || cliente.telefono || cliente.telefono_alternativo,
+          obsAtc || motivo || `Ticket ${codigoTicket} generado para ${areaDestinoRaw}`,
+          idTicket,
+          codigoTicket,
+          actor?.usuario_id ?? null,
+          actor?.usuario_nombre ?? null,
+          actor?.usuario_rol ?? null,
+        ]
+      );
 
       await conn.commit();
       invalidarCacheTickets();

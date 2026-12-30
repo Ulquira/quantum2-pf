@@ -137,7 +137,11 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
   const [guardandoInt, setGuardandoInt] = useState(false);
   const [avisoOk, setAvisoOk] = useState('');
 
-  const { data: resultadosBusqueda, isFetching: buscando } = useQuery({
+  const {
+    data: resultadosBusqueda,
+    isFetching: buscando,
+    refetch: refetchBusqueda,
+  } = useQuery({
     queryKey: ['atc-buscar', queryActiva],
     queryFn: async () => {
       const { data } = await apiClient.get<{ data: PlantaCliente[] }>('/tickets/atc/buscar', {
@@ -148,24 +152,26 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
     enabled: queryActiva.length >= 2,
   });
 
-  useEffect(() => {
-    if (!resultadosBusqueda || resultadosBusqueda.length !== 1) return;
-    setCodPedidoActivo(resultadosBusqueda[0].cod_pedido);
-  }, [resultadosBusqueda]);
+  // Derivar el pedido seleccionado cuando la busqueda devuelve un unico resultado
+  const codPedidoEfectivo =
+    codPedidoActivo ??
+    (resultadosBusqueda && resultadosBusqueda.length === 1
+      ? resultadosBusqueda[0].cod_pedido
+      : null);
 
   const {
     data: expediente,
     isFetching: cargandoExpediente,
     refetch: refetchExpediente,
   } = useQuery({
-    queryKey: ['atc-expediente', codPedidoActivo],
+    queryKey: ['atc-expediente', codPedidoEfectivo],
     queryFn: async () => {
       const { data } = await apiClient.get<AtcExpedienteResponse>(
-        `/tickets/atc/cliente/${encodeURIComponent(codPedidoActivo!)}/expediente`
+        `/tickets/atc/cliente/${encodeURIComponent(codPedidoEfectivo!)}/expediente`
       );
       return data;
     },
-    enabled: Boolean(codPedidoActivo),
+    enabled: Boolean(codPedidoEfectivo),
   });
 
   useEffect(() => {
@@ -180,6 +186,13 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
     e?.preventDefault();
     const limpio = termino.trim();
     if (limpio.length < 2) return;
+    if (limpio === queryActiva) {
+      void refetchBusqueda();
+      if (codPedidoEfectivo) {
+        void refetchExpediente();
+      }
+      return;
+    }
     setCodPedidoActivo(null);
     setQueryActiva(limpio);
   };
@@ -349,7 +362,7 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
                 Coincidencias ({listaResultados.length})
               </div>
               {listaResultados.map((cli) => {
-                const activo = cli.cod_pedido === codPedidoActivo;
+                const activo = cli.cod_pedido === codPedidoEfectivo;
                 return (
                   <button
                     key={cli.cod_pedido}
@@ -514,7 +527,7 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
         </div>
 
         <div className="flex-1 overflow-y-auto p-4 min-h-0">
-          {!codPedidoActivo ? (
+          {!codPedidoEfectivo ? (
             <div className="h-full min-h-[200px] flex items-center justify-center text-xs text-slate-400 text-center">
               Digite un documento para ver la ficha completa.
             </div>
@@ -688,7 +701,7 @@ export const AtcBuscadorWorkspace: React.FC<Props> = ({
         )}
 
         <div className="flex-1 overflow-y-auto min-h-0 divide-y divide-slate-100">
-          {!codPedidoActivo ? (
+          {!codPedidoEfectivo ? (
             <div className="h-full min-h-[200px] flex items-center justify-center text-xs text-slate-400">
               Aquí aparecerá el historial completo de interacciones.
             </div>

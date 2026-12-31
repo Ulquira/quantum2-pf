@@ -1,5 +1,5 @@
 // Etiqueta: Sidebar SaaS con acordeones de Programacion, Operaciones y Usuarios en tiempo real
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useQuery } from '@tanstack/react-query';
 import {
@@ -63,21 +63,42 @@ const colorDotEstado = (estado: string): string => {
   return 'bg-pf-yellow';
 };
 
+type ClaveGrupoSidebar =
+  | 'PROGRAMACION'
+  | 'OPERACIONES'
+  | 'ATC'
+  | 'AT'
+  | 'VT'
+  | 'USUARIOS'
+  | 'CONFIGURACION';
+
+const resolverGrupoPorRuta = (pathname: string): ClaveGrupoSidebar | null => {
+  if (pathname === '/clientes') return 'PROGRAMACION';
+  if (pathname === '/operaciones') return 'OPERACIONES';
+  if (pathname === '/atc') return 'ATC';
+  if (pathname === '/at') return 'AT';
+  if (pathname === '/vt') return 'VT';
+  if (pathname === '/usuarios') return 'USUARIOS';
+  if (pathname.startsWith('/configuracion')) return 'CONFIGURACION';
+  return null;
+};
+
 export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
   const location = useLocation();
   const navigate = useNavigate();
   const searchParams = new URLSearchParams(location.search);
 
   const [colapsado, setColapsado] = useState(false);
-  const [abiertos, setAbiertos] = useState<Record<string, boolean>>({
-    PROGRAMACION: location.pathname === '/clientes',
-    OPERACIONES: location.pathname === '/operaciones',
-    ATC: location.pathname === '/atc',
-    AT: location.pathname === '/at',
-    VT: location.pathname === '/vt',
-    USUARIOS: location.pathname === '/usuarios',
-    CONFIGURACION: location.pathname.startsWith('/configuracion'),
-  });
+  const [grupoAbierto, setGrupoAbierto] = useState<ClaveGrupoSidebar | null>(() =>
+    resolverGrupoPorRuta(location.pathname)
+  );
+
+  useEffect(() => {
+    const grupoRuta = resolverGrupoPorRuta(location.pathname);
+    if (grupoRuta) {
+      setGrupoAbierto(grupoRuta);
+    }
+  }, [location.pathname]);
 
   const { data: resumen } = useQuery({
     queryKey: ['sidebar-resumen'],
@@ -97,14 +118,18 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
     refetchInterval: 30_000,
   });
 
-  // Etiqueta: Alterna apertura/cierre al hacer clic en cualquier punto y navega si el modulo estaba cerrado
-  const manejarClickGrupo = (clave: string, ruta: string, activoActual: boolean) => {
+  // Etiqueta: Acordeon exclusivo que abre solo el grupo seleccionado y retrae los demas
+  const manejarClickGrupo = (
+    clave: ClaveGrupoSidebar,
+    ruta: string,
+    activoActual: boolean
+  ) => {
     if (colapsado) {
       navigate(ruta);
       return;
     }
-    const estabaAbierto = Boolean(abiertos[clave]);
-    setAbiertos((prev) => ({ ...prev, [clave]: !estabaAbierto }));
+    const estabaAbierto = grupoAbierto === clave;
+    setGrupoAbierto(estabaAbierto ? null : clave);
     if (!estabaAbierto && !activoActual) {
       navigate(ruta);
     }
@@ -182,7 +207,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="Programación"
                 icon={CalendarClock}
                 activoPadre={esClientes}
-                abierto={Boolean(abiertos.PROGRAMACION)}
+                abierto={grupoAbierto === 'PROGRAMACION'}
                 colapsado={colapsado}
                 total={resumen?.programacion.total}
                 onToggle={() => manejarClickGrupo('PROGRAMACION', '/clientes', esClientes)}
@@ -231,7 +256,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="Operaciones"
                 icon={ClipboardList}
                 activoPadre={esOperaciones}
-                abierto={Boolean(abiertos.OPERACIONES)}
+                abierto={grupoAbierto === 'OPERACIONES'}
                 colapsado={colapsado}
                 total={resumen?.operaciones.total}
                 onToggle={() => manejarClickGrupo('OPERACIONES', '/operaciones', esOperaciones)}
@@ -267,7 +292,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="ATC"
                 icon={Headset}
                 activoPadre={esAtc}
-                abierto={Boolean(abiertos.ATC)}
+                abierto={grupoAbierto === 'ATC'}
                 colapsado={colapsado}
                 total={resumenTickets?.interacciones_hoy}
                 onToggle={() => manejarClickGrupo('ATC', '/atc', esAtc)}
@@ -307,7 +332,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="AT"
                 icon={Headphones}
                 activoPadre={esAt}
-                abierto={Boolean(abiertos.AT)}
+                abierto={grupoAbierto === 'AT'}
                 colapsado={colapsado}
                 total={resumenTickets?.at_activos}
                 onToggle={() => manejarClickGrupo('AT', '/at', esAt)}
@@ -368,7 +393,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="VT"
                 icon={Wrench}
                 activoPadre={esVt}
-                abierto={Boolean(abiertos.VT)}
+                abierto={grupoAbierto === 'VT'}
                 colapsado={colapsado}
                 total={resumenTickets?.vt_activos}
                 onToggle={() => manejarClickGrupo('VT', '/vt', esVt)}
@@ -435,7 +460,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="Usuarios"
                 icon={UserCog}
                 activoPadre={esUsuarios}
-                abierto={Boolean(abiertos.USUARIOS)}
+                abierto={grupoAbierto === 'USUARIOS'}
                 colapsado={colapsado}
                 total={resumen?.usuarios.total}
                 onToggle={() => manejarClickGrupo('USUARIOS', '/usuarios', esUsuarios)}
@@ -472,7 +497,7 @@ export const Sidebar: React.FC<Props> = ({ usuario, onLogout }) => {
                 label="Configuración"
                 icon={SlidersHorizontal}
                 activoPadre={esConfig}
-                abierto={Boolean(abiertos.CONFIGURACION)}
+                abierto={grupoAbierto === 'CONFIGURACION'}
                 colapsado={colapsado}
                 onToggle={() => manejarClickGrupo('CONFIGURACION', '/configuracion', esConfig)}
                 subItems={[

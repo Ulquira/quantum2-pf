@@ -6,6 +6,7 @@ import { Download, RefreshCw, Upload } from 'lucide-react';
 import { apiClient } from '../../../lib/apiClient';
 import { leerArchivoExcelClientes } from '../utils/leerExcelClientes';
 import type { ClienteUnico } from '../types/cliente.types';
+import { ClientesKpiBar, type ResumenClientesKpi } from './ClientesKpiBar';
 import { ClientesFiltrosBar } from './ClientesFiltrosBar';
 import { ClientesTable } from './ClientesTable';
 import { ClienteDetalleDrawer } from './ClienteDetalleDrawer';
@@ -24,6 +25,7 @@ interface RespuestaClientes {
     total: number;
     totalPages: number;
   };
+  resumen?: ResumenClientesKpi;
   filtros?: {
     distritos: string[];
     estadosValidacion: string[];
@@ -136,6 +138,13 @@ export const ClientesView: React.FC<Props> = () => {
   const estadosValidacionUnicos = respuesta?.filtros?.estadosValidacion || [];
   const estadosOperacionUnicos = respuesta?.filtros?.estadosOperacion || [];
   const zonasUnicas = respuesta?.filtros?.zonas || [];
+  const resumenKpi: ResumenClientesKpi = respuesta?.resumen || {
+    total,
+    sin_programar: 0,
+    reprograma: 0,
+    ausente: 0,
+    regestion: 0,
+  };
 
   const manejarImportarExcel = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const archivo = e.target.files?.[0];
@@ -275,6 +284,12 @@ export const ClientesView: React.FC<Props> = () => {
           </label>
         </div>
       </div>
+
+      <ClientesKpiBar
+        resumen={resumenKpi}
+        filtroEstado={filtroEstado}
+        onSelectEstado={cambiarFiltroEstado}
+      />
 
       <ClientesFiltrosBar
         busqueda={busqueda}

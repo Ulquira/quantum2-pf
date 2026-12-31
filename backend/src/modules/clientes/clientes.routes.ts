@@ -119,12 +119,12 @@ clientesRouter.get('/', async (req, res) => {
   const fechaDesde = String(req.query.fecha_desde || req.query.desde || '').trim().slice(0, 10);
   const fechaHasta = String(req.query.fecha_hasta || req.query.hasta || '').trim().slice(0, 10);
 
-  const where: string[] = [];
-  const params: unknown[] = [];
+  const whereBase: string[] = [];
+  const paramsBase: unknown[] = [];
 
   if (q) {
     const like = `%${q}%`;
-    where.push(`(
+    whereBase.push(`(
       c.nom_cliente LIKE ?
       OR c.dni_cliente LIKE ?
       OR c.valida_cod_pedido LIKE ?
@@ -134,12 +134,12 @@ clientesRouter.get('/', async (req, res) => {
       OR JSON_UNQUOTE(JSON_EXTRACT(c.datos_comerciales_xls, '$.comentario')) LIKE ?
       OR JSON_UNQUOTE(JSON_EXTRACT(c.datos_comerciales_xls, '$.comentario_validador')) LIKE ?
     )`);
-    params.push(like, like, like, like, like, like, like, like);
+    paramsBase.push(like, like, like, like, like, like, like, like);
   }
 
   if (distritos.length > 0) {
-    where.push('c.Distrito IN (?)');
-    params.push(distritos);
+    whereBase.push('c.Distrito IN (?)');
+    paramsBase.push(distritos);
   }
 
   if (zonas.length > 0) {
@@ -152,10 +152,10 @@ clientesRouter.get('/', async (req, res) => {
     }
     if (zonasConNombre.length > 0) {
       subclausulas.push(`${exprZona} IN (?)`);
-      params.push(zonasConNombre);
+      paramsBase.push(zonasConNombre);
     }
     if (subclausulas.length > 0) {
-      where.push(`(${subclausulas.join(' OR ')})`);
+      whereBase.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
@@ -170,10 +170,10 @@ clientesRouter.get('/', async (req, res) => {
     }
     if (meshesOtros.length > 0) {
       subclausulas.push('UPPER(TRIM(c.Mesh_modo)) IN (?)');
-      params.push(meshesOtros);
+      paramsBase.push(meshesOtros);
     }
     if (subclausulas.length > 0) {
-      where.push(`(${subclausulas.join(' OR ')})`);
+      whereBase.push(`(${subclausulas.join(' OR ')})`);
     }
   }
 
@@ -193,12 +193,25 @@ clientesRouter.get('/', async (req, res) => {
     );
     if (validacionesConcretas.length > 0) {
       subclausulas.push(`${exprValidacion} IN (?)`);
-      params.push(validacionesConcretas);
+      paramsBase.push(validacionesConcretas);
     }
     if (subclausulas.length > 0) {
-      where.push(`(${subclausulas.join(' OR ')})`);
+      whereBase.push(`(${subclausulas.join(' OR ')})`);
     }
   }
+
+  if (fechaDesde) {
+    whereBase.push('COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro) >= ?');
+    paramsBase.push(`${fechaDesde} 00:00:00`);
+  }
+
+  if (fechaHasta) {
+    whereBase.push('COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro) <= ?');
+    paramsBase.push(`${fechaHasta} 23:59:59`);
+  }
+
+  const where = [...whereBase];
+  const params = [...paramsBase];
 
   if (estados.length > 0) {
     const subclausulas: string[] = [];
@@ -228,16 +241,7 @@ clientesRouter.get('/', async (req, res) => {
     }
   }
 
-  if (fechaDesde) {
-    where.push('COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro) >= ?');
-    params.push(`${fechaDesde} 00:00:00`);
-  }
-
-  if (fechaHasta) {
-    where.push('COALESCE(o.Fecha_Gestion, c.fecha_programacion, c.fecha_registro) <= ?');
-    params.push(`${fechaHasta} 23:59:59`);
-  }
-
+  const whereBaseSql = whereBase.length > 0 ? `WHERE ${whereBase.join(' AND ')}` : '';
   const whereSql = where.length > 0 ? `WHERE ${where.join(' AND ')}` : '';
 
   try {
@@ -254,12 +258,24 @@ clientesRouter.get('/', async (req, res) => {
       return res.json(rows);
     }
 
-    const [[countRows], filtros] = await Promise.all([
+    const [[countRows], [resumenRows], filtros] = await Promise.all([
       dbPool.query(`SELECT COUNT(*) AS total ${CLIENTES_FROM_ULTIMA_OP} ${whereSql}`, params),
+      dbPool.query(
+        `SELECT
+          COUNT(*) AS total,
+          SUM(CASE WHEN o.IDoperacion IS NULL THEN 1 ELSE 0 END) AS sin_programar,
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(o.Estado, ''))) = 'REPROGRAMA' THEN 1 ELSE 0 END) AS reprograma,
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(o.Estado, ''))) = 'AUSENTE' THEN 1 ELSE 0 END) AS ausente,
+          SUM(CASE WHEN UPPER(TRIM(COALESCE(o.Estado, ''))) = 'REGESTION' THEN 1 ELSE 0 END) AS regestion
+         ${CLIENTES_FROM_ULTIMA_OP}
+         ${whereBaseSql}`,
+        paramsBase
+      ),
       obtenerFiltrosClientes(),
     ]);
 
     const total = Number((countRows as { total: number }[])[0]?.total || 0);
+    const kpi = (resumenRows as Record<string, number | null>[])[0] || {};
     res.json({
       data: rows,
       pagination: {
@@ -267,6 +283,13 @@ clientesRouter.get('/', async (req, res) => {
         limit,
         total,
         totalPages: Math.max(1, Math.ceil(total / limit)),
+      },
+      resumen: {
+        total: Number(kpi.total || 0),
+        sin_programar: Number(kpi.sin_programar || 0),
+        reprograma: Number(kpi.reprograma || 0),
+        ausente: Number(kpi.ausente || 0),
+        regestion: Number(kpi.regestion || 0),
       },
       filtros,
     });
